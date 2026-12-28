@@ -1063,11 +1063,11 @@ async function handle(req, res) {
     if (p === '/api/tadbirlar/import' && m === 'POST') {
       if (!SUPER) return fail(res, 403, 'Reja yuklashni faqat superadmin bajaradi');
       let reja;
-      try { reja = JSON.parse(fs.readFileSync(path.join(ROOT, 'data-seed', 'tadbirlar-3-chorak.json'), 'utf8')); }
-      catch (e) { return fail(res, 404, 'Reja fayli topilmadi (data-seed/tadbirlar-3-chorak.json)'); }
+      try { reja = JSON.parse(fs.readFileSync(path.join(ROOT, 'data-seed', 'tadbirlar-reja.json'), 'utf8')); }
+      catch (e) { return fail(res, 404, 'Reja fayli topilmadi (data-seed/tadbirlar-reja.json)'); }
       const bor = db.prepare('SELECT sana,nomi FROM events').all().map(r => r.sana + '|' + r.nomi);
       const set = new Set(bor);
-      let n = 0, o = 0;
+      let n = 0, o = 0; const choraklar = {};
       const ins = db.prepare(`INSERT INTO events(${KOL},owner_id,owner_name,created_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
       for (const r of Array.isArray(reja) ? reja : []) {
@@ -1076,8 +1076,9 @@ async function handle(req, res) {
         if (set.has(v.sana + '|' + v.nomi)) { o++; continue; }
         set.add(v.sana + '|' + v.nomi);
         ins.run(...QIY(v), T.id, T.name, Date.now(), Date.now()); n++;
+        choraklar[v.chorak || '—'] = (choraklar[v.chorak || '—'] || 0) + 1;
       }
-      return send(res, 200, { qoshildi: n, otkazildi: o });
+      return send(res, 200, { qoshildi: n, otkazildi: o, choraklar });
     }
 
     if (!evId && m === 'GET') {

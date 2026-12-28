@@ -220,7 +220,7 @@ function engYaqin(){ // bugundan keyingi birinchi tadbir, bo'lmasa — oxirgisi
 function guruhlab(list){
   if (!list.length){
     const y=engYaqin();
-    if (!D.tadbirlar.length) return '<div class="empty">Hali tadbir qoʻshilmagan.'+(D.men.super?'<br><br>Excel rejasini yuklash uchun tepadagi «3-chorak rejasini yuklash» tugmasini bosing.':'')+'</div>';
+    if (!D.tadbirlar.length) return '<div class="empty">Hali tadbir qoʻshilmagan.'+(D.men.super?'<br><br>Rejani yuklash uchun tepadagi «Excel rejasini yuklash» tugmasini bosing.':'')+'</div>';
     if (!y) return '<div class="empty">Bu davrda tadbir yoʻq.</div>';
     return '<div class="empty">Bu davrda tadbir yoʻq.<br>Eng yaqin tadbir: <b>'+esc(sanaMatn(y.sana))+'</b> — '+esc(y.nomi)+
       '<br><br><button class="pri" id="otish">Oʻsha davrga oʻtish</button></div>';
@@ -246,7 +246,7 @@ function royxat(){
   <div class="row userbar"><span class="mute">Kirgan:</span><b>${esc(D.men.nom)}</b>
     ${D.men.super?'<span class="tag warn">Superadmin</span>':'<span class="tag">Admin</span>'}
     <div class="grow"></div>
-    ${D.men.super?'<button id="import">3-chorak rejasini yuklash</button>':''}
+    ${D.men.super?'<button id="import">Excel rejasini yuklash</button>':''}
     <button id="chiq">Chiqish</button></div>
 
   <div class="hero"><div class="grow"><h1>Tadbirlar rejasi</h1>
@@ -381,9 +381,10 @@ async function ochir(id){
 }
 
 async function importQil(){
-  if (!confirm('Excel faylidagi 3-chorak rejasi yuklansinmi?\n\nAllaqachon mavjud tadbirlar takrorlanmaydi.')) return;
+  if (!confirm('Excel faylidagi reja (2-, 3- va 4-chorak) yuklansinmi?\n\nAllaqachon mavjud tadbirlar takrorlanmaydi.')) return;
   try{ const r=await api('/api/tadbirlar/import',{}); await yukla(); royxat();
-       alert('Qoʻshildi: '+r.qoshildi+' ta\nOʻtkazib yuborildi (allaqachon bor): '+r.otkazildi+' ta'); }
+       const ch=Object.entries(r.choraklar||{}).map(([k,v])=>k+': '+v+' ta').join('\n');
+       alert('Qoʻshildi: '+r.qoshildi+' ta'+(ch?'\n'+ch:'')+'\nOʻtkazib yuborildi (allaqachon bor): '+r.otkazildi+' ta'); }
   catch(er){ if(er.message!=='auth') alert(er.message); }
 }
 
