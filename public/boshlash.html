@@ -13,70 +13,97 @@
 <link rel="stylesheet" href="/style.css">
 <script>try{var t=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-  .hero{background:var(--pri);color:#fff;padding:44px 20px 92px;text-align:center}
-  .hero img{height:44px;width:auto;display:block;margin:0 auto 18px}
-  html[data-theme=dark] .hero img{background:#f8f6f0;border-radius:10px;padding:4px 10px;box-sizing:content-box}
-  .hero h1{color:#fff;font-size:30px;margin:10px 0 8px;letter-spacing:-.01em}
-  .hero p{color:rgba(255,255,255,.78);margin:0;font-size:15px}
-  .picker{max-width:1040px;margin:-64px auto 0;padding:0 20px 28px;
-          display:grid;grid-template-columns:repeat(auto-fit,minmax(218px,1fr));gap:15px;align-items:stretch}
-  .pick{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:18px;
-        padding:24px 22px;text-decoration:none;color:var(--ink);
-        box-shadow:0 18px 50px rgba(60,10,25,.14),0 2px 6px rgba(60,10,25,.06);
-        transition:transform .14s ease,box-shadow .14s ease,border-color .14s ease}
-  .pick:hover,.pick:focus-visible{transform:translateY(-4px);border-color:var(--pri);
-        box-shadow:0 24px 60px rgba(60,10,25,.2),0 3px 8px rgba(60,10,25,.08)}
-  .pick:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-  .pick .ico{width:52px;height:52px;border-radius:14px;background:var(--pri-soft);color:var(--pri);
-             display:grid;place-items:center;font-size:26px;margin-bottom:14px}
-  .pick h2{margin:0 0 6px;font-size:20px}
-  .pick .desc{color:var(--mute);font-size:14px;margin:0 0 16px;flex:1}
-  .pick .go{color:var(--pri);font-weight:700;font-size:14px}
-  .foot{text-align:center;color:var(--mute);font-size:13px;padding:6px 20px 34px}
-  @media(max-width:560px){.hero{padding:34px 16px 80px}.hero h1{font-size:24px}.picker{margin-top:-58px;gap:13px}}
+  html,body{height:100%}
+  body{margin:0;overflow:hidden}
+  .shell{display:grid;grid-template-columns:238px 1fr;height:100vh;height:100dvh}
+
+  .side{background:var(--pri);color:#fff;display:flex;flex-direction:column;min-height:0}
+  .side .brand{padding:20px 18px 16px;border-bottom:1px solid rgba(255,255,255,.14)}
+  .side .brand img{height:34px;width:auto;display:block}
+  html[data-theme=dark] .side .brand img{background:#f8f6f0;border-radius:8px;padding:3px 8px;box-sizing:content-box}
+  .side .brand span{display:block;color:rgba(255,255,255,.7);font-size:12px;margin-top:9px;letter-spacing:.02em}
+
+  .nav{padding:12px 10px;display:flex;flex-direction:column;gap:3px;overflow-y:auto;flex:1;min-height:0}
+  .nav a{display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:11px;color:rgba(255,255,255,.84);
+         text-decoration:none;font-weight:600;font-size:15px;line-height:1.2;transition:background .12s ease,color .12s ease}
+  .nav a .i{font-size:18px;width:22px;text-align:center;flex:none}
+  .nav a:hover{background:rgba(255,255,255,.1);color:#fff}
+  .nav a.on{background:#fff;color:var(--pri)}
+  html[data-theme=dark] .nav a.on{background:var(--card);color:var(--ink)}
+  .nav a:focus-visible{outline:3px solid var(--gold);outline-offset:-2px}
+
+  .side .pastki{padding:12px 10px 16px;border-top:1px solid rgba(255,255,255,.14)}
+  .side .pastki a{display:block;padding:9px 13px;border-radius:10px;color:rgba(255,255,255,.72);text-decoration:none;font-size:14px}
+  .side .pastki a:hover{background:rgba(255,255,255,.1);color:#fff}
+
+  .ish{position:relative;min-width:0;background:var(--bg)}
+  .ish iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+
+  /* Imtihon davom etayotganda chap menyu yopiladi, ish maydoni butun ekranni egallaydi.
+     Sabab: imtihon sahifasi oynadan fokus ketishini qoidabuzarlik deb qayd etadi —
+     menyu ko'rinib tursa, unga bosilgani soxta qayd bo'lib yozilardi. */
+  body.imtihon .shell{grid-template-columns:1fr}
+  body.imtihon .side{display:none}
+
+  @media(max-width:760px){
+    .shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+    .side{flex-direction:row;align-items:center;gap:8px;padding:0 10px;overflow-x:auto}
+    .side .brand{padding:10px 8px 10px 4px;border-bottom:0;flex:none}
+    .side .brand img{height:26px}
+    .side .brand span{display:none}
+    .nav{flex-direction:row;padding:8px 0;gap:6px;overflow:visible;flex:none}
+    .nav a{padding:9px 12px;font-size:14px;white-space:nowrap}
+    .nav a .i{display:none}
+    .side .pastki{border-top:0;padding:8px 0;flex:none}
+    body.imtihon .shell{grid-template-rows:1fr}
+  }
 </style>
 </head>
 <body>
-<div class="hero">
-  <img src="/najot-logo.png" alt="Najot Taʼlim maktabi">
-  <h1>Interaktiv platforma</h1>
-  <p>Kerakli boʻlimni tanlang</p>
+<div class="shell">
+  <nav class="side" aria-label="Boʻlimlar">
+    <div class="brand">
+      <img src="/najot-logo.png" alt="Najot Taʼlim maktabi">
+      <span>Interaktiv platforma</span>
+    </div>
+    <div class="nav" id="nav"></div>
+    <div class="pastki"><a href="/teacher" target="_blank" rel="noopener">Ustoz paneli ↗</a></div>
+  </nav>
+  <div class="ish">
+    <iframe id="ish" title="Boʻlim" allow="fullscreen" allowfullscreen></iframe>
+  </div>
 </div>
 
-<main class="picker">
-  <a class="pick" href="/test">
-    <div class="ico" aria-hidden="true">✏️</div>
-    <h2>Imtihonlar</h2>
-    <p class="desc">Interaktiv test platformasi. Oʻquvchi ustoz ekranidagi kodni kiritib qoʻshiladi — dars ham, imtihon ham shu yerda oʻtkaziladi.</p>
-    <span class="go">Testga qoʻshilish →</span>
-  </a>
+<script>
+const BOLIMLAR = [
+  { id: 'imtihonlar',  nom: 'Imtihonlar',  ico: '\u270F\uFE0F', url: '/test' },
+  { id: 'tadbirlar',   nom: 'Tadbirlar',   ico: '\uD83D\uDCC5', url: '/tadbirlar' },
+  { id: 'marketplace', nom: 'Marketplace', ico: '\uD83D\uDED2', url: '/marketplace' },
+  { id: 'natijalar',   nom: 'Natijalar',   ico: '\uD83D\uDCCA', url: '/natijalar' }
+];
+const fr = document.getElementById('ish'), nav = document.getElementById('nav');
 
-  <a class="pick" href="/tadbirlar">
-    <div class="ico" aria-hidden="true">📅</div>
-    <h2>Tadbirlar</h2>
-    <p class="desc">Maktab tadbirlari rejasi.</p>
-    <span class="go">Ochish →</span>
-  </a>
+nav.innerHTML = BOLIMLAR.map(b =>
+  '<a href="#' + b.id + '" data-id="' + b.id + '"><span class="i" aria-hidden="true">' + b.ico + '</span>' + b.nom + '</a>').join('');
 
-  <a class="pick" href="/marketplace">
-    <div class="ico" aria-hidden="true">🛍️</div>
-    <h2>Marketplace</h2>
-    <p class="desc">Oʻquvchilar uchun doʻkon.</p>
-    <span class="go">Ochish →</span>
-  </a>
+function ochish() {
+  const id = (location.hash || '').replace('#', '');
+  const b = BOLIMLAR.find(x => x.id === id) || BOLIMLAR[0];
+  if (!location.hash) history.replaceState(null, '', '#' + b.id);
+  for (const a of nav.children) a.classList.toggle('on', a.dataset.id === b.id);
+  if (fr.getAttribute('src') !== b.url) fr.setAttribute('src', b.url);
+  document.title = b.nom + ' \u00B7 Najot Ta\u02BClim maktabi';
+}
+addEventListener('hashchange', ochish);
+ochish();
 
-  <a class="pick" href="/natijalar">
-    <div class="ico" aria-hidden="true">📊</div>
-    <h2>Natijalar</h2>
-    <p class="desc">Chorak natijalari va oʻzlashtirish koʻrsatkichlari. Ochish uchun maktab bergan kirish kodi kerak.</p>
-    <span class="go">Natijalarni koʻrish →</span>
-  </a>
-</main>
-
-<div class="foot">
-  Ustoz paneli: <a href="/teacher">/teacher</a> · Najot Taʼlim maktabi
-</div>
-
-<script src="/common.js"></script>
+// Imtihon qo'riqlash rejimi: imtihon sahifasi o'z <body> siga "guard" sinfini qo'yadi.
+// O'sha paytda chap menyu yopiladi (imtihon sahifasiga tegmasdan).
+setInterval(function () {
+  let g = false;
+  try { const d = fr.contentDocument; g = !!(d && d.body && d.body.classList.contains('guard')); } catch (e) { }
+  document.body.classList.toggle('imtihon', g);
+}, 500);
+</script>
 </body>
 </html>
