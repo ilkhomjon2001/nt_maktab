@@ -32,18 +32,9 @@
   html[data-theme=dark] .nav a.on{background:var(--card);color:var(--ink)}
   .nav a:focus-visible{outline:3px solid var(--gold);outline-offset:-2px}
 
-  .side .pastki{padding:12px 10px 16px;border-top:1px solid rgba(255,255,255,.14)}
-  .side .pastki a{display:block;padding:9px 13px;border-radius:10px;color:rgba(255,255,255,.72);text-decoration:none;font-size:14px}
-  .side .pastki a:hover{background:rgba(255,255,255,.1);color:#fff}
 
   .ish{position:relative;min-width:0;background:var(--bg)}
   .ish iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
-
-  /* Imtihon davom etayotganda chap menyu yopiladi, ish maydoni butun ekranni egallaydi.
-     Sabab: imtihon sahifasi oynadan fokus ketishini qoidabuzarlik deb qayd etadi —
-     menyu ko'rinib tursa, unga bosilgani soxta qayd bo'lib yozilardi. */
-  body.imtihon .shell{grid-template-columns:1fr}
-  body.imtihon .side{display:none}
 
   @media(max-width:760px){
     .shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}
@@ -54,8 +45,6 @@
     .nav{flex-direction:row;padding:8px 0;gap:6px;overflow:visible;flex:none}
     .nav a{padding:9px 12px;font-size:14px;white-space:nowrap}
     .nav a .i{display:none}
-    .side .pastki{border-top:0;padding:8px 0;flex:none}
-    body.imtihon .shell{grid-template-rows:1fr}
   }
 </style>
 </head>
@@ -67,7 +56,6 @@
       <span>Interaktiv platforma</span>
     </div>
     <div class="nav" id="nav"></div>
-    <div class="pastki"><a href="/teacher" target="_blank" rel="noopener">Ustoz paneli ↗</a></div>
   </nav>
   <div class="ish">
     <iframe id="ish" title="Boʻlim" allow="fullscreen" allowfullscreen></iframe>
@@ -76,7 +64,7 @@
 
 <script>
 const BOLIMLAR = [
-  { id: 'imtihonlar',  nom: 'Imtihonlar',  ico: '\u270F\uFE0F', url: '/test' },
+  { id: 'imtihonlar',  nom: 'Imtihonlar',  ico: '\u270F\uFE0F', url: '/teacher' },
   { id: 'tadbirlar',   nom: 'Tadbirlar',   ico: '\uD83D\uDCC5', url: '/tadbirlar' },
   { id: 'marketplace', nom: 'Marketplace', ico: '\uD83D\uDED2', url: '/marketplace' },
   { id: 'natijalar',   nom: 'Natijalar',   ico: '\uD83D\uDCCA', url: '/natijalar' }
@@ -86,24 +74,27 @@ const fr = document.getElementById('ish'), nav = document.getElementById('nav');
 nav.innerHTML = BOLIMLAR.map(b =>
   '<a href="#' + b.id + '" data-id="' + b.id + '"><span class="i" aria-hidden="true">' + b.ico + '</span>' + b.nom + '</a>').join('');
 
-function ochish() {
-  const id = (location.hash || '').replace('#', '');
-  const b = BOLIMLAR.find(x => x.id === id) || BOLIMLAR[0];
-  if (!location.hash) history.replaceState(null, '', '#' + b.id);
-  for (const a of nav.children) a.classList.toggle('on', a.dataset.id === b.id);
+function ochish(id) {
+  if (!id) id = (location.hash || '').replace('#', '');
+  var b = null;
+  for (var k = 0; k < BOLIMLAR.length; k++) if (BOLIMLAR[k].id === id) b = BOLIMLAR[k];
+  if (!b) b = BOLIMLAR[0];
+  if (location.hash !== '#' + b.id) { try { history.replaceState(null, '', '#' + b.id); } catch (e) { } }
+  for (var i = 0; i < nav.children.length; i++) nav.children[i].classList.toggle('on', nav.children[i].dataset.id === b.id);
   if (fr.getAttribute('src') !== b.url) fr.setAttribute('src', b.url);
   document.title = b.nom + ' \u00B7 Najot Ta\u02BClim maktabi';
 }
-addEventListener('hashchange', ochish);
+// Bosish bevosita qayta ishlanadi — manzil satri o'zgarmaydigan oynalarda ham ishlashi uchun
+nav.onclick = function (e) {
+  var t = e.target;
+  while (t && t !== nav && !t.dataset.id) t = t.parentNode;
+  if (!t || t === nav) return;
+  e.preventDefault();
+  ochish(t.dataset.id);
+};
+addEventListener('hashchange', function () { ochish(); });
 ochish();
 
-// Imtihon qo'riqlash rejimi: imtihon sahifasi o'z <body> siga "guard" sinfini qo'yadi.
-// O'sha paytda chap menyu yopiladi (imtihon sahifasiga tegmasdan).
-setInterval(function () {
-  let g = false;
-  try { const d = fr.contentDocument; g = !!(d && d.body && d.body.classList.contains('guard')); } catch (e) { }
-  document.body.classList.toggle('imtihon', g);
-}, 500);
 </script>
 </body>
 </html>
