@@ -1,0 +1,12 @@
+config.json
+.env
+.env.*
+data/
+*.db
+*.db-shm
+*.db-wal
+.oldingi-*
+*.tar.gz
+node_modules/
+*.log
+logs/

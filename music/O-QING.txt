@@ -1,0 +1,4 @@
+Bu papkaga o'z fon musiqangizni qo'ying (mp3, ogg, m4a yoki wav).
+Ustoz panelidagi musiqa panelida "Mening musiqam" tanlovi paydo bo'ladi va fayllar navbat bilan chalinadi.
+Bo'sh qolsa, platformaning o'z kuylari (internetsiz) chalinadi.
+Mualliflik huquqi bilan himoyalangan musiqani faqat ruxsat bo'lsa ishlating.

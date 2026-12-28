@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="uz" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Testga qo'shilish · Najot Ta'lim maktabi</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/najot-icon-180.png">
+<meta name="theme-color" content="#8c1d40">
+<meta name="application-name" content="Najot Ta'lim · Test">
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/katex/katex.min.css">
+<link rel="stylesheet" href="/style.css">
+<script>try{var t=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<header class="topbar"><img src="/najot-logo.png" alt="Najot Ta'lim maktabi"><span class="sub">Interaktiv test platformasi</span></header>
+<div class="wrap narrow" id="app"></div>
+<script src="/katex/katex.min.js"></script>
+<script src="/common.js"></script>
+<script src="/mathpad.js"></script>
+<script>
+const app = document.getElementById('app');
+const urlCode = (new URLSearchParams(location.search).get('code') || '').replace(/\D/g, '').slice(0, 6);
+if (urlCode && localStorage.getItem('code') !== urlCode) localStorage.removeItem('token'); // boshqa sessiya havolasi ochilgan
+const PREVIEW_ID = (new URLSearchParams(location.search).get('preview') || '').replace(/\D/g, ''); // ustoz testni boshlamasdan ko'rishi
+let PV = null; // { quiz, page, checked: [...] }
+let token = PREVIEW_ID ? null : localStorage.getItem('token'), es = null, state = null, endAt = 0, drafts = [], sending = false; // drafts — sahifadagi har bir savolning hali yuborilmagan javobi
+const LET = 'ABCDEFGHIJ', LET26 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+function showJoin(msg) {
+  if (es) { es.close(); es = null; }
+  document.body.classList.add('auth'); // Najot Ta'lim uslubidagi kirish sahifasi
+  app.classList.remove('wide');
+  app.innerHTML = `<div class="auth">
+    <div class="auth-head"><div class="auth-kicker">NAJOT TA'LIM MAKTABI</div><h1>Interaktiv test platformasi</h1><p>Ustoz ekranidagi kodni kiriting va testga qo'shiling</p></div>
+    <div class="card auth-card"><img class="auth-logo" src="/najot-logo.png" alt="Najot Ta'lim maktabi">
+      <h2>Testga qo'shilish</h2><div class="auth-rule"></div>
+      <label for="code">Sessiya kodi</label><input type="text" id="code" class="codein" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" value="${esc(urlCode)}">
+      <label for="name">Ism va familiya</label><input type="text" id="name" maxlength="30" placeholder="Ali Valiyev" autocomplete="off">
+      <label for="sinf">Sinf</label><input type="text" id="sinf" maxlength="5" placeholder="5-A" autocomplete="off" autocapitalize="characters">
+      <div class="err" id="err">${esc(msg || '')}</div>
+      <button class="pri big" id="go">Qo'shilish</button>
+      <p class="auth-hint">Qo'shilgach, test to'liq ekranda ochiladi.</p></div>
+    <p class="auth-foot">Najot Ta'lim maktabi</p></div>`;
+  const code = document.getElementById('code'), name = document.getElementById('name'), sinf = document.getElementById('sinf'), err = document.getElementById('err');
+  name.oninput = () => { const v = name.value.replace(/["«»“”„]/g, '').replace(/[0-9]/g, ''); if (v !== name.value) name.value = v; }; // qo'shtirnoq va raqam yozilmaydi (sinf alohida)
+  code.oninput = () => { code.value = code.value.replace(/\D/g, '').slice(0, 6); if (code.value.length === 6 && !name.value) name.focus(); }; // faqat raqam; 6 ta bo'lsa — ismga o'tadi
+  const go = async () => {
+    goFs(); // to'liq ekran faqat tugma bosilganda (foydalanuvchi harakati) yoqilishi mumkin
+    const r = await fetch('/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.value, name: name.value, sinf: sinf.value }) });
+    const j = await r.json();
+    if (!r.ok) return err.textContent = j.error || 'Xatolik';
+    token = j.token; localStorage.setItem('token', token); localStorage.setItem('code', code.value.trim()); connect();
+  };
+  document.getElementById('go').onclick = go;
+  name.onkeydown = e => { if (e.key === 'Enter') sinf.focus(); };
+  sinf.onkeydown = e => { if (e.key === 'Enter') go(); };
+  (urlCode ? name : code).focus();
+  updFs();
+}
+function newDraft(it) { // o'quvchining hali yuborilmagan javobi
+  if (!it || it.type !== 'question') return null;
+  const k = it.kind;
+  if (k === 'blank' || k === 'math' || k === 'open') return '';
+  if (k === 'code') return it.starter || '';
+  if (k === 'fix') return it.wrong || '';
+  if (k === 'cloze') return it.bank ? it.gaps.map(() => null) : it.gaps.map(() => ''); // qutili: qaysi so'z (indeksi) qo'yilgani
+  if (k === 'words') return []; // qo'yilgan bloklar tartibi
+  if (k === 'solve') return { answer: '', work: '' };
+  if (k === 'order') return it.options.map(o => o.id);
+  if (k === 'match') return it.left.map(() => null);
+  return [];
+}
+// True/False (+ False bo'lsa to'g'ri gap): javob matni "True" yoki "False. <to'g'ri gap>" ko'rinishida saqlanadi
+const tfOf = d => { const m = /^\s*(True|False)\b\.?\s*([\s\S]*)$/i.exec(String(d || '')); return m ? { v: m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(), t: m[2] } : { v: '', t: String(d || '') }; };
+const tfDone = d => !!tfOf(d).v; // False — to'g'ri gapsiz ham javob hisoblanadi (ballning yarmi)
+function readyOne(it, d) {
+  if (!it || d === null || d === undefined) return false;
+  const k = it.kind;
+  if (k === 'open' && it.optional) return true; // ixtiyoriy javob
+  if (k === 'open' && it.tfc) return tfDone(d);
+  if (k === 'blank' || k === 'math' || k === 'open' || k === 'fix') return !!d.trim();
+  if (k === 'code') return !!d.trim() && d.trim() !== String(it.starter || '').trim();
+  if (k === 'cloze') return it.bank ? d.every(v => v !== null) : d.every(v => String(v).trim());
+  if (k === 'words') return d.length === it.tiles.length;
+  if (k === 'solve') return !!d.answer.trim() && (!it.work || !!d.work.trim());
+  if (k === 'order') return true;
+  if (k === 'match') return d.every(v => v !== null);
+  return d.length > 0;
+}
+const ready = () => { const items = pageItems(); return items.length > 0 && items.every((it, q) => readyOne(it, drafts[q])); };
+function connect() {
+  if (es) es.close();
+  es = new EventSource('/api/events?token=' + token);
+  es.onmessage = e => {
+    const st = JSON.parse(e.data);
+    if (st.status === 'invalid') { localStorage.removeItem('token'); token = null; return showJoin(); }
+    if (st.status === 'kicked') { // ustoz chiqarib yubordi — qayta ulanmaslik uchun oqim yopiladi
+      es.close(); es = null; localStorage.removeItem('token'); token = null; state = null;
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
+      return showJoin('Ustoz sizni sessiyadan chiqardi.');
+    }
+    if (st.free) { // erkin tartib: o'quvchining joriy javoblari brauzerda turadi (server faqat saqlaydi) — qayta chizilmaydi
+      const same = state && state.free && state.items.length === st.items.length && state.items.every((it, i) => it.idx === st.items[i].idx);
+      if (!same) freeInit(st); else { state.exam = st.exam; endAt = performance.now() + st.exam.remainingMs; updFs(); return; }
+    } else if (!state || state.status !== st.status || state.qNo !== st.qNo) drafts = (st.status === 'exam' ? (st.items || []) : st.item && st.item.type === 'question' ? [st.item] : []).map(newDraft);
+    state = st; sending = false;
+    if (st.exam) endAt = performance.now() + st.exam.remainingMs;
+    else if (st.item && st.item.type === 'question') endAt = performance.now() + st.item.remainingMs;
+    render(); updFs();
+    if (pendingExt && active()) { pendingExt = false; viol('ext', [...extFound].join(', ')); }
+  };
+}
+function head() {
+  const g = state.game;
+  return `<div class="row" style="margin-bottom:12px"><div class="grow"><b>${esc(state.name)}</b>${g && g.team ? ` <span class="tbadge" style="background:${g.team.color}">${esc(g.team.name)}</span>` : ''}</div>`
+    + (g && g.streak >= 2 ? `<span class="streak">🔥${g.streak}</span>` : '')
+    + (state.status === 'exam' ? (state.exam && state.exam.task ? '<span class="tag warn">🌐 Online topshiriq</span>' : '<span class="tag warn">Imtihon</span>') : (g && g.type === 'treasure' ? `<span class="tag gold">💰 ${g.gold}</span>` : '') + `<span class="tag">${state.score} ball</span>`) + '</div>';
+}
+// ---------- o'yin rejimlari (jonli dars) ----------
+const CHEST_TXT = { gold: c => ['💰', `+${c.amount} tilla!`], jackpot: c => ['💎', `KATTA XAZINA: +${c.amount} tilla!`], double: c => ['✨', `Tillang ikki barobar! +${c.amount}`],
+  steal: c => ['🦝', `${esc(c.target)}dan ${c.amount} tilla olding!`], empty: () => ['📦', "Sandiq bo'sh chiqdi"], lose: c => ['💸', `${c.amount} tilla yo'qotding`] };
+function gameBox(s) { // savol natijasidan keyin ko'rinadigan o'yin bloki
+  const g = s.game; if (!g || s.item.kind === 'poll') return '';
+  let h = '';
+  if (g.type === 'treasure') {
+    if (g.chest && g.chest.state === 'pick') h += `<div class="chests"><p><b>Sandiqlardan birini tanlang!</b></p><div class="crow">${[0, 1, 2].map(i => `<button class="chest" data-chest="${i}">🎁</button>`).join('')}</div></div>`;
+    else if (g.chest && g.chest.state === 'open') { const [ic, t] = (CHEST_TXT[g.chest.kind] || CHEST_TXT.gold)(g.chest); h += `<div class="chests opened ${g.chest.kind}"><div class="cbig">${ic}</div><b>${t}</b><div class="mute">Jami: 💰 ${g.gold} tilla</div></div>`; }
+    else if (s.reveal && !s.reveal.pending) h += `<p class="center mute">Sandiq faqat to'g'ri javob uchun beriladi. Keyingisida omad!</p>`;
+  }
+  if (g.type === 'race') h += `<div class="race"><div class="rroad"><span class="rocket anim" style="--a:${(g.prevProgress * 100).toFixed(1)}%;--b:${(g.progress * 100).toFixed(1)}%">🚀</span><span class="flag">🏁</span></div><div class="mute center">Marragacha: ${Math.round((1 - g.progress) * 100)}%</div></div>`;
+  if (g.type === 'teams' && g.team) h += `<p class="center">Jamoangiz <b style="color:${g.team.color}">${esc(g.team.name)}</b> — <b>${g.teamRank}-o'rinda</b> (${g.teams.length} jamoadan)</p>`;
+  else if (g.count > 1) h += `<p class="center">Hozir <b>${g.rank}-o'rindasiz</b> (${g.count} kishidan)${g.delta > 0 ? ` <span class="dlt up">▲${g.delta}</span>` : g.delta < 0 ? ` <span class="dlt down">▼${-g.delta}</span>` : ''}</p>`;
+  if (g.streak >= 2) h += `<p class="center streakmsg">🔥 ${g.streak} ta ketma-ket to'g'ri!</p>`;
+  return h ? `<div class="gamebox">${h}</div>` : '';
+}
+async function openChestPick(i, btn) {
+  app.querySelectorAll('.chest').forEach(b => { b.disabled = true; b.classList.toggle('picked', b === btn); });
+  await fetch('/api/chest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, pick: i }) }).catch(() => null);
+}
+app.addEventListener('click', e => { const c = e.target.closest('[data-chest]'); if (c && !c.disabled) openChestPick(+c.dataset.chest, c); });
+
+const LANG_NAME = { python: 'Python', javascript: 'JavaScript', cpp: 'C++', c: 'C', java: 'Java', csharp: 'C#', pascal: 'Pascal', html: 'HTML', css: 'CSS', sql: 'SQL', php: 'PHP', boshqa: 'Kod' };
+const looksCode = t => /\n/.test(t) && /[{};=<>]|^\s{2,}\S/m.test(t); // qavslar oddiy matnda ham bo'ladi — kod belgisi emas
+const rows = (t, min, max) => Math.min(max, Math.max(min, String(t || '').split('\n').length + 1));
+const words = t => (String(t).trim().match(/\S+/g) || []).length;
+// Sahifadagi savollar: imtihonda — bir nechta bo'lishi mumkin (o'qish matniga tegishli guruh), jonli darsda — bitta
+const pageItems = () => !state ? [] : state.status === 'exam' ? (state.items || []) : state.item && state.item.type === 'question' ? [state.item] : [];
+let singlePage = true; // sahifada bitta savol bo'lsa — eski id lar ham qo'yiladi (#blank, #code ...)
+const idr = name => singlePage ? `id="${name}" ` : '';
+const isBank = it => it.kind === 'cloze' && Array.isArray(it.bank);
+function qBody(it, sel, locked, rv) {
+  const dis = locked ? 'disabled' : '', k = it.kind;
+  if (k === 'blank')
+    return `<input type="text" ${idr("blank")}data-r="blank" maxlength="200" placeholder="Javobingizni yozing" autocomplete="off" value="${esc(sel || '')}" ${dis}>${it.root ? `<div style="margin-top:8px">So'z: <span class="root">${esc(it.root)}</span></div>` : ''}`
+      + (rv ? `<p style="margin-top:12px">To'g'ri javob: <b>${fmt(rv.answer)}</b></p>` : '');
+  if (k === 'math')
+    return `<div class="mpreview">${sel ? mathHtml(sel) : '<span class="mute">Formula kiritilmagan</span>'}</div>
+      <div class="center"><button class="pri" data-pad="1" ${locked ? 'disabled' : ''}>⌨ Formula ${sel ? 'tahrirlash' : 'kiritish'}</button></div>`
+      + (rv ? `<p class="center" style="margin-top:12px">To'g'ri javob: ${mathHtml(rv.answer)}</p>` : '');
+  if (k === 'cloze' && isBank(it)) { // qutidagi so'zlarni bo'sh joylarga sudrab qo'yish
+    const val = i => locked ? (sel && sel[i]) || '' : sel[i] != null ? it.bank[sel[i]] : '';
+    const used = new Set(locked ? [] : sel.filter(v => v != null));
+    let h = '';
+    it.parts.forEach((p, i) => {
+      h += fmt(p);
+      if (i >= it.gaps.length) return;
+      const v = val(i), mark = rv && rv.marks ? (rv.marks[i] ? ' ok' : ' bad') : '';
+      h += `<span class="slot${v ? ' full' : ''}${mark}" data-g="${i}">${v ? `<span class="chip in" ${locked ? '' : `data-chip="slot" data-g="${i}"`}>${esc(v)}</span>` : '<span class="slotph">&nbsp;</span>'}</span>`;
+      if (rv && rv.marks && !rv.marks[i]) h += `<span class="gapans">${esc(rv.gaps[i])}</span>`;
+    });
+    const bank = `<div class="bankwrap"><div class="banklbl">Box</div><div class="bank" data-drop="bank">${it.bank.map((w, j) => used.has(j) ? `<span class="chip used">${esc(w)}</span>` : `<span class="chip" ${locked ? '' : `data-chip="bank" data-w="${j}"`}>${esc(w)}</span>`).join('')}</div></div>`;
+    return bank + `<div class="cloze dnd">${h}</div>` + (locked ? '' : `<p class="mute dndhint">So'zni bo'sh joyga sudrang yoki bosing. Qaytarish uchun joydagi so'zni bosing.</p>`);
+  }
+  if (k === 'cloze') { // matn ichidagi bo'sh joylar: yozish yoki ro'yxatdan tanlash
+    const mono = looksCode(it.parts.join(''));
+    let h = '';
+    it.parts.forEach((p, i) => {
+      h += fmt(p);
+      if (i >= it.gaps.length) return;
+      const g = it.gaps[i], v = sel[i] ?? '', mark = rv && rv.marks ? (rv.marks[i] ? ' ok' : ' bad') : '';
+      if (it.num && it.n1) h += `<b class="gnum">${it.n1 + i}</b>`; // IELTS: har bir bo'sh joy raqami
+      if (it.choices) h += `<select class="gap ddsel${mark}" data-g="${i}" ${dis}><option value="">Select A–${LET26[it.choices.length - 1]}</option>${it.choices.map((c, j) => `<option value="${esc(c)}" ${c === v ? 'selected' : ''}>${LET26[j]} — ${esc(c)}</option>`).join('')}</select>`;
+      else h += g.options
+        ? `<select class="gap${mark}" data-g="${i}" ${dis}><option value="">— tanlang —</option>${g.options.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+        : `<input class="gap${mark}" data-g="${i}" type="text" maxlength="100" autocomplete="off" spellcheck="false" size="${Math.max(6, String(v).length + 1)}" value="${esc(v)}" ${dis}>`;
+      if (rv && rv.marks && !rv.marks[i]) h += `<span class="gapans">${esc(rv.gaps[i])}</span>`;
+    });
+    const list = it.choices ? `<div class="wlist">${it.choices.map((c, j) => `<div><b>${LET26[j]}</b> ${esc(c)}</div>`).join('')}</div>` : '';
+    return list + `<div class="cloze${mono ? ' mono' : ''}">${h}</div>`;
+  }
+  if (k === 'words') { // so'zlardan gap tuzish: bloklarni sudrab tartibga qo'yish
+    const line = locked ? (sel || []) : sel.map(j => it.tiles[j]), placed = new Set(locked ? [] : sel);
+    const lineCls = rv ? (rv.ok ? ' ok' : rv.partial ? ' warn' : ' bad') : '';
+    return `<div class="wline${lineCls}" data-drop="line">${line.length ? line.map((w, n) => `<span class="chip in" ${locked ? '' : `data-chip="line" data-n="${n}"`}>${esc(w)}</span>`).join('') : `<span class="wph">Bloklarni shu yerga sudrang yoki bosing</span>`}${it.end ? `<span class="wend">${esc(it.end)}</span>` : ''}</div>`
+      + (locked ? '' : `<div class="bank" data-drop="bank">${it.tiles.map((w, j) => placed.has(j) ? `<span class="chip used">${esc(w)}</span>` : `<span class="chip" data-chip="tile" data-w="${j}">${esc(w)}</span>`).join('')}</div>`)
+      + (rv && !rv.ok ? `<p style="margin-top:12px">To'g'ri gap: <b>${esc(rv.answer)}</b></p>` : '');
+  }
+  if (k === 'fix') {
+    const mono = looksCode(it.wrong);
+    return `<div class="mute" style="margin-bottom:4px">Xato variant:</div><div class="wrongbox${mono ? ' mono' : ''}">${esc(it.wrong)}</div>
+      <div class="mute" style="margin:12px 0 4px">To'g'rilangan variantni yozing:</div>
+      <textarea ${idr("fix")}data-r="fix" class="${mono ? 'codeed' : ''}" rows="${rows(sel, 2, 14)}" spellcheck="false" autocomplete="off" ${dis}>${esc(sel || '')}</textarea>`
+      + (rv ? `<p style="margin-top:12px">To'g'ri javob:</p><div class="wrongbox okbox${mono ? ' mono' : ''}">${esc(rv.answer)}</div>` : '');
+  }
+  if (k === 'finderr') { // jumladagi xato so'z(lar)ni bosib belgilash
+    const picked = new Set(sel), err = new Set(rv ? rv.errors : []);
+    return `<p class="mute">Xato so'z(lar)ni bosib belgilang:</p><div class="toks">${it.tokens.map((t, i) => {
+      let c = 'tok'; if (rv) c += err.has(i) ? (picked.has(i) ? ' right' : ' miss') : picked.has(i) ? ' wrong' : ''; else if (picked.has(i)) c += ' sel';
+      return `<button class="${c}" data-t="${i}" ${dis}>${esc(t)}</button>`;
+    }).join('')}</div>`;
+  }
+  if (k === 'solve') {
+    const v = sel || {};
+    return (it.work ? `<label class="mute">Yechim yo'li</label><textarea ${idr("solveWork")}data-r="solveWork" rows="${rows(v.work, 5, 16)}" placeholder="Masalani qanday yechganingizni yozing" ${dis}>${esc(v.work || '')}</textarea>` : '')
+      + `<label class="mute" style="display:block;margin-top:10px">Javob</label><input type="text" ${idr("solveAns")}data-r="solveAns" maxlength="100" placeholder="Yakuniy javob" autocomplete="off" value="${esc(v.answer || '')}" ${dis}>`
+      + (rv ? `<p style="margin-top:12px">To'g'ri javob: <b>${fmt(rv.answer)}</b></p>` : '');
+  }
+  if (k === 'open' && it.tfc) { const x = tfOf(sel);
+    return `<div class="iopts tfng">${['True', 'False'].map(v => `<button class="iopt${x.v === v ? ' sel' : ''}" data-tf="${v}" ${dis}><span class="ibox"></span><span>${v}</span></button>`).join('')}</div>`
+      + (x.v === 'False' ? `<label class="mute" style="display:block;margin-top:8px">Write the true sentence / To'g'ri gapni yozing <small>(yozilmasa — ballning yarmi)</small></label><textarea data-r="tfc" rows="${rows(x.t, 2, 8)}" placeholder="The true sentence…" ${dis}>${esc(x.t)}</textarea>` : ''); }
+  if (k === 'open')
+    return `<textarea ${idr("open")}data-r="open" rows="${rows(sel, 4, 24)}" placeholder="${it.optional ? 'Kerak bo\'lsa yozing (ixtiyoriy)' : 'Javobingizni yozing'}" ${dis}>${esc(sel || '')}</textarea>
+      <div class="row mute" style="margin-top:4px"><span ${idr("wc")}data-r="wc">${words(sel || '')} so'z</span></div>`;
+  if (k === 'code')
+    return `<div class="row" style="margin-bottom:6px"><span class="tag">${esc(LANG_NAME[it.lang] || 'Kod')}</span><span class="mute">Tab — 4 bo'shliq</span></div>
+      <textarea ${idr("code")}data-r="code" class="codeed" rows="${rows(sel, 12, 30)}" spellcheck="false" autocomplete="off" autocapitalize="off" ${dis}>${esc(sel || '')}</textarea>`;
+  if (k === 'order') {
+    const text = {}; it.options.forEach(o => { text[o.id] = o.text; });
+    return `<div class="olist">${sel.map((id, n) => `<div class="orow ${rv ? (id === n ? 'ok' : 'bad') : ''}"><b>${n + 1}</b><div class="grow">${fmt(text[id])}</div>${locked ? '' :
+      `<button data-mv="-1" data-n="${n}" ${n ? '' : 'disabled'}>↑</button><button data-mv="1" data-n="${n}" ${n < sel.length - 1 ? '' : 'disabled'}>↓</button>`}</div>`).join('')}</div>`
+      + (rv && !rv.ok ? `<p class="mute" style="margin-top:12px">To'g'ri tartib:</p><div class="olist">${it.options.map((_, n) => `<div class="orow"><b>${n + 1}</b><div class="grow">${fmt(text[n])}</div></div>`).join('')}</div>` : '');
+  }
+  if (k === 'match')
+    return `<div class="olist">${it.right.map((r, n) => `<div class="orow"><b>${LET[n]}</b><div class="grow">${fmt(r.text)}</div></div>`).join('')}</div><div style="height:12px"></div>
+      <div class="olist">${it.left.map((l, i) => `<div class="orow ${rv ? (sel[i] === i ? 'ok' : 'bad') : ''}"><div class="grow">${fmt(l)}</div>
+        <select data-i="${i}" ${dis}><option value="">—</option>${it.right.map((r, n) => `<option value="${r.id}" ${sel[i] === r.id ? 'selected' : ''}>${LET[n]}</option>`).join('')}</select>
+        ${rv && sel[i] !== i ? `<span class="tag ok">${LET[it.right.findIndex(r => r.id === i)]}</span>` : ''}</div>`).join('')}</div>`;
+  const picked = new Set(sel);
+  return `<div class="answers${it.options.length === 2 ? ' two' : ''}">${it.options.map((o, n) => {
+    let cls = 'ans c' + (n % 6);
+    if (rv && rv.correct) cls += rv.correct.includes(o.id) ? ' right' : picked.has(o.id) ? ' wrong' : ' dim';
+    else if (picked.has(o.id)) cls += ' sel'; else if (locked && !rv) cls += ' dim';
+    return `<button class="${cls}" data-id="${o.id}" ${dis}>${it.letters ? `<b class="let">${'abcdefghij'[n]})</b> ` : ''}${fmt(o.text)}${rv && rv.dist ? `<span style="float:right">${rv.dist[o.id]}</span>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+const passageHtml = p => `<div class="card passage"><div class="ptag">📖 O'qish matni</div>${p.title ? `<h3>${fmt(p.title)}</h3>` : ''}${imgTag(p.image)}<div class="ptext">${fmt(p.text)}</div></div>`;
+const GAME_HINT = { classic: "🏆 Klassik: tez va to'g'ri javob — ko'proq ball.", teams: "👥 Jamoalar bellashuvi: har bir to'g'ri javobingiz jamoangizga ball olib keladi.", race: "🚀 Raketa poygasi: to'g'ri javoblar raketangizni marraga yaqinlashtiradi.", treasure: "💰 Xazina ovi: to'g'ri javob bersangiz, sandiq ochasiz — tilla, x2 yoki o'g'irlash!" };
+const HINT = { order: "To'g'ri tartibga keltiring", match: 'Juftini toping', poll: "So'rov", blank: 'Javobni yozing', math: 'Formula', words: "Gap tuzing",
+  cloze: "Bo'sh joylarni to'ldiring", fix: "Xatoni to'g'irlang", finderr: 'Xatoni toping', solve: 'Masala', open: 'Ochiq javob', code: 'Kod yozing' };
+// bitta savol bloki: bo'lim sarlavhasi (kichik), savol matni (katta), javob qismi
+const isWr = it => it.kind === 'open' && /^\W*writing task/i.test(it.head || ''); // Writing: chapda topshiriq va diagramma, o'ngda yozish joyi
+const wrLeft = it => { // diagramma — topshiriq matnidan keyin, reja va ma'lumotlardan oldin
+  const b = String(it.text || '').split(/\n{2,}/), n = it.image ? Math.min(2, b.length) : b.length, d = x => x.length ? `<div class="itext">${fmt(x.join('\n\n'))}</div>` : '';
+  return d(b.slice(0, n)) + imgTag(it.image) + d(b.slice(n));
+};
+const wrap2 = (it, l, r) => isWr(it) ? `<div class="wr"><div class="wrl">${wrLeft(it)}</div><div class="wrr">${r}</div></div>` : l + r;
+function blockHtml(q) {
+  const s = state, items = pageItems(), it = items[q], exam = s.status === 'exam', pr = PV && PV.checked ? PV.checked[q] : null, rv = pr || (q === 0 && !exam ? s.reveal : null);
+  const locked = !!pr || (!exam && (s.answered || !!s.reveal));
+  const sel = pr ? (pr.sel ?? newDraft(it)) : locked ? (q === 0 ? (s.selected ?? newDraft(it)) : newDraft(it)) : drafts[q];
+  const prevHead = q ? items[q - 1].head : null, head = it.head && it.head !== prevHead ? `<div class="qhead">${fmt(it.head)}</div>` : '';
+  const sameAsHead = it.head && it.head.split('\n')[0].trim() === String(it.text || '').trim(); // qutili matnda savol matni = sarlavha
+  return `<div class="qblock" data-q="${q}">${head}${PV ? `<div class="pvmeta">${esc(HINT[it.kind] || (it.multi ? 'Bir nechta javob' : 'Variantli'))} · ${it.points || 0} ball</div>` : ''}${wrap2(it, (sameAsHead ? '' : `<div class="qtext">${fmt(it.text)}</div>`) + imgTag(it.image), qBody(it, sel, locked, rv))}${pr ? pvResult(pr) : ''}</div>`;
+}
+// ----- Matching: chapda savollar, o'ngda javoblar, orasida chiziq (har bir savol serverda alohida savol bo'lib qoladi) -----
+const mgDD = it => !!it && it.type === 'question' && it.kind === 'choice' && !!it.dd && !it.multi;
+const mgSame = (a, b) => mgDD(a) && mgDD(b) && !b.image && a.options.map(o => o.text).join('\n') === b.options.map(o => o.text).join('\n') && (!b.head || b.head === a.head);
+function mgOf(q, items = pageItems()) { // q-savol kiradigan guruh: [birinchi, oxirgi] yoki null
+  if (!mgDD(items[q])) return null;
+  let a = q, b = q;
+  while (a > 0 && mgSame(items[a - 1], items[a]) && samePart(a - 1, a)) a--;
+  while (b < items.length - 1 && mgSame(items[b], items[b + 1]) && samePart(b, b + 1)) b++;
+  return b > a ? [a, b] : null;
+}
+const samePart = (a, b) => !state.free || FREE.partOf[a] === FREE.partOf[b];
+function mgHead(it) { // ko'rsatma ichidagi "a) ... b) ..." ro'yxati o'ng ustunga chiqadi, qolgan matn ko'rsatma bo'lib qoladi
+  const lines = String(it.head || '').split('\n'), lab = it.options.map(o => o.text.trim());
+  for (let i = 0; i < lines.length; i++) {
+    const got = []; let j = i;
+    for (; j < lines.length && got.length < lab.length; j++) {
+      const l = lines[j].trim(), m = /^\(?([A-Za-z]{1,5}|\d{1,2})\s*[).:–—-]?\s+(.+)$/.exec(l);
+      if (!l && got.length) continue;
+      if (m && m[1] === lab[got.length]) got.push(m[2]); else break;
+    }
+    if (got.length === lab.length) return { head: [...lines.slice(0, i), ...lines.slice(j)].join('\n').trim(), lab, right: got };
+  }
+  return lab.every(l => l.length <= 5) ? { head: it.head || '', lab, right: lab.map(() => '') } : { head: it.head || '', lab: lab.map((_, i) => LET[i] || i + 1), right: lab };
+}
+let mgPick = null, mgDrag = null; // tanlangan tomon: {a, side: 'l'|'r', v}
+const MG_COL = ['#2f6fed', '#d9366f', '#d98200', '#0f9d83', '#7c4dff', '#0e8fd0', '#b0452c', '#5b7a12', '#8a2c8f', '#3d5266'];
+function mgHtml([a, b]) {
+  const items = pageItems(), it = items[a], h = mgHead(it), chk = PV && PV.checked, prev = a && (!state.free || samePart(a - 1, a)) ? items[a - 1].head : null, dis = !isOpen();
+  const right = it.options.map((o, n) => ({ id: o.id, lab: h.lab[n], text: h.right[n] })), labOf = id => { const r = right.find(x => x.id === id); return r ? r.lab : ''; };
+  const val = q => { const s = chk ? chk[q].sel : drafts[q]; return s && s.length ? s[0] : null; };
+  const on = (side, v) => mgPick && mgPick.a === a && mgPick.side === side && mgPick.v === v ? ' pick' : '';
+  let L = '';
+  for (let q = a; q <= b; q++) {
+    const v = val(q), r = chk && chk[q], ok = r && r.ok, c = MG_COL[(q - a) % MG_COL.length];
+    L += `<div class="mgi mgl${v !== null ? ' set' : ''}${r ? (ok ? ' ok' : ' bad') : ''}${on('l', q)}" id="fq${q}" data-q="${q}" data-ml="${q}" data-v="${v ?? ''}" style="--c:${r ? (ok ? 'var(--ok)' : 'var(--bad)') : c}" role="button" tabindex="${dis ? -1 : 0}">
+      <span class="mgbox"${v !== null && !dis ? ` data-mx="${q}" title="O'chirish"` : ''}>${esc(labOf(v))}</span><span class="grow">${fmt(items[q].text)}</span>${r && !ok ? `<span class="tag ok">${esc(labOf((r.correct || [])[0]))}</span>` : ''}<i class="mgdot"></i></div>`;
+  }
+  const R = right.map(r => `<div class="mgi mgr${on('r', r.id)}" data-mr="${r.id}" role="button" tabindex="${dis ? -1 : 0}"><i class="mgdot"></i><b>${esc(r.lab)}</b><span class="grow">${fmt(r.text)}</span></div>`).join('');
+  const pts = items.slice(a, b + 1).reduce((t, x) => t + (x.points || 0), 0), got = chk ? chk.slice(a, b + 1).reduce((t, x) => t + (x.points || 0), 0) : 0;
+  return `<div class="mgrp${state.free ? ' infree' : ''}" data-mg="${a}">${h.head && it.head !== prev ? `<div class="qhead">${fmt(h.head)}</div>` : ''}${PV ? `<div class="pvmeta">Matching · ${chk ? got + ' / ' : ''}${pts} ball</div>` : ''}${imgTag(it.image)}
+    ${dis ? '' : `<p class="mute mghint">Chapdagi gapni bosing, keyin o'ngdagi javobini bosing (yoki chiziq torting). Bekor qilish — harfni bosing.</p>`}
+    <div class="mgcols"><svg class="mgsvg"></svg><div class="mgcol">${L}</div><div class="mgcol">${R}</div></div></div>`;
+}
+function mgDraw() { // chiziqlarni joylashtirish
+  app.querySelectorAll('.mgrp').forEach(g => {
+    const box = g.querySelector('.mgcols'), svg = box.querySelector('.mgsvg'), o = box.getBoundingClientRect(); let h = '';
+    const at = el => { const r = el.querySelector('.mgdot').getBoundingClientRect(); return [Math.round(r.left + r.width / 2 - o.left), Math.round(r.top + r.height / 2 - o.top)]; };
+    const line = (p, t, c, x) => { const d = Math.max(18, Math.abs(t[0] - p[0]) * .4); return `<path d="M${p[0]} ${p[1]} C${p[0] + d} ${p[1]} ${t[0] - d} ${t[1]} ${t[0]} ${t[1]}" style="stroke:${c}"${x || ''}></path>`; };
+    g.querySelectorAll('[data-ml]').forEach(l => { const r = l.dataset.v !== '' && g.querySelector(`[data-mr="${l.dataset.v}"]`); if (r) h += line(at(l), at(r), l.style.getPropertyValue('--c')); });
+    if (mgDrag && mgDrag.moved && +g.dataset.mg === mgDrag.a) {
+      const el = g.querySelector(mgDrag.side === 'l' ? `[data-ml="${mgDrag.v}"]` : `[data-mr="${mgDrag.v}"]`), p = el && at(el), t = [Math.round(mgDrag.x - o.left), Math.round(mgDrag.y - o.top)];
+      if (p) h += mgDrag.side === 'l' ? line(p, t, 'var(--mute)', ' stroke-dasharray="6 5"') : line(t, p, 'var(--mute)', ' stroke-dasharray="6 5"');
+    }
+    if (svg.dataset.h !== h) { svg.dataset.h = h; svg.innerHTML = h; }
+    if (!g.dataset.ro) { g.dataset.ro = 1; mgRO.observe(box); }
+  });
+}
+const mgRO = new ResizeObserver(() => mgDraw());
+// Writing: yozish joyi varaqlaganda ekran o'rtasida turadi, matn ko'paygan sari kattalashadi (ekranga sig'guncha, keyin ichida varaqlanadi)
+function wrFit() {
+  const t = app.querySelector('.wr textarea'); if (!t) return;
+  const pane = t.closest('.fpane'), bar = document.querySelector('.topbar'), top0 = pane ? 0 : bar ? bar.offsetHeight : 0, vh = pane ? pane.clientHeight : innerHeight, room = vh - top0 - 70;
+  const y = t.scrollTop; t.style.height = 'auto';
+  const h = Math.max(Math.min(t.scrollHeight + 6, room), Math.min(Math.round(vh * .5), room), 160);
+  t.style.height = h + 'px'; t.style.overflowY = t.scrollHeight > h ? 'auto' : 'hidden'; t.scrollTop = y;
+  t.closest('.wrr').style.top = Math.max(top0 + 12, Math.round(top0 + (vh - top0 - h - 30) / 2)) + 'px';
+}
+app.addEventListener('input', e => { if (e.target.closest('.wr')) { wrFit(); if (e.target.selectionEnd === e.target.value.length) { e.target.scrollTop = e.target.scrollHeight; if (e.target.getBoundingClientRect().bottom > innerHeight - (state.free ? 100 : 12)) e.target.closest('.wrr').scrollIntoView({ block: state.free ? 'nearest' : 'end' }); } } });
+addEventListener('resize', wrFit);
+new MutationObserver(() => { wrFit(); if (app.querySelector('.mgrp')) mgDraw(); }).observe(app, { childList: true, subtree: true });
+function mgSet(a, q, id) { drafts[q] = id === null ? [] : [id]; mgPick = null; rerender(q); }
+function mgTap(a, side, v) {
+  if (mgPick && mgPick.a === a && mgPick.side !== side) return side === 'r' ? mgSet(a, mgPick.v, v) : mgSet(a, v, mgPick.v);
+  mgPick = mgPick && mgPick.a === a && mgPick.v === v && mgPick.side === side ? null : { a, side, v }; rerender(a);
+}
+const mgHit = t => { const el = t && t.closest && t.closest('[data-ml], [data-mr]'), g = el && el.closest('[data-mg]'); return g ? { a: +g.dataset.mg, side: el.dataset.ml !== undefined ? 'l' : 'r', v: +(el.dataset.ml ?? el.dataset.mr) } : null; };
+app.addEventListener('pointerdown', e => {
+  if (e.button || !isOpen()) return;
+  const h = mgHit(e.target); if (!h) return;
+  mgDrag = { ...h, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false, mx: !!e.target.closest('[data-mx]') };
+  if (e.target.hasPointerCapture && e.target.hasPointerCapture(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', e => {
+  if (!mgDrag) return;
+  mgDrag.x = e.clientX; mgDrag.y = e.clientY;
+  if (!mgDrag.moved && Math.hypot(e.clientX - mgDrag.x0, e.clientY - mgDrag.y0) < 8) return;
+  mgDrag.moved = true; mgDraw();
+});
+document.addEventListener('pointerup', e => {
+  if (!mgDrag) return;
+  const d = mgDrag; mgDrag = null;
+  if (!isOpen()) return mgDraw();
+  const t = mgHit(document.elementFromPoint(e.clientX, e.clientY));
+  if (t && t.a === d.a && t.side !== d.side) return d.side === 'l' ? mgSet(d.a, d.v, t.v) : mgSet(d.a, t.v, d.v); // chiziq tortildi
+  if (t && t.a === d.a && t.v === d.v) return d.mx ? mgSet(d.a, d.v, null) : mgTap(d.a, d.side, d.v); // bosildi
+  mgDraw();
+});
+document.addEventListener('pointercancel', () => { if (mgDrag) { mgDrag = null; mgDraw(); } });
+app.addEventListener('keydown', e => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || !isOpen()) return;
+  const h = mgHit(e.target); if (!h) return;
+  e.preventDefault(); mgTap(h.a, h.side, h.v); const f = app.querySelector(`[data-mg="${h.a}"] ` + (h.side === 'l' ? `[data-ml="${h.v}"]` : `[data-mr="${h.v}"]`)); if (f) f.focus({ preventScroll: true });
+});
+const blocksHtml = (qs, one) => qs.map(q => { const g = mgOf(q); return !g ? one(q) : g[0] === q ? mgHtml(g) : ''; }).join('');
+function rerender(q) {
+  const g = mgOf(q), el = g && app.querySelector(`[data-mg="${g[0]}"]`);
+  if (el) { el.outerHTML = mgHtml(g); if (state.free) freeMarks(); return syncBtn(); }
+  const bl = app.querySelector(`.qblock[data-q="${q}"]`); if (bl) bl.outerHTML = state.free ? freeBlock(q) : blockHtml(q); if (state.free) freeMarks(); syncBtn();
+}
+function render() {
+  const s = state;
+  app.classList.remove('wide', 'full', 'free'); document.body.classList.remove('free');
+  document.body.classList.remove('auth');
+  if (s.free && s.status === 'exam' && !s.exam.done) return renderFree();
+  if (s.status === 'lobby') { const g = s.game; return app.innerHTML = head() + `<div class="card center"><h1>${esc(s.title)}</h1><p>Siz qo'shildingiz. Ustoz boshlashini kuting…</p>`
+    + (g && g.team ? `<div class="teamban" style="background:${g.team.color}">Siz <b>${esc(g.team.name)}</b> jamoasidasiz</div>` : '')
+    + (g && GAME_HINT[g.type] ? `<p class="mute">${GAME_HINT[g.type]}</p>` : '') + '</div>'; }
+  if (s.status === 'slide') {
+    if (s.item.type === 'passage') { app.classList.add('wide', 'full'); return app.innerHTML = head() + passageHtml(s.item) + `<p class="center mute">Matnni diqqat bilan o'qing — keyingi savollar shu matn bo'yicha.</p>`; }
+    return app.innerHTML = slideStage(s.item, `${esc(s.name)} · ${s.score} ball`);
+  }
+  if (s.status === 'ended') {
+    app.innerHTML = head() + `<div class="card center"><h1>Test yakunlandi</h1>
+      ${endResult(s)}</div>
+      <div class="card"><h3>Eng yaxshi natijalar</h3><table>${(s.game ? s.game.top.map(t => ({ name: t.name, v: t.value + (s.game.type === 'treasure' ? ' tilla' : '') })) : s.top.map(t => ({ name: t.name, v: t.score }))).map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.name)}</td><td><b>${t.v}</b></td></tr>`).join('')}</table></div>
+      <div class="center"><button id="again">Boshqa testga qo'shilish</button></div>`;
+    document.getElementById('again').onclick = () => { localStorage.removeItem('token'); token = null; state = null; showJoin(); };
+    return;
+  }
+  const exam = s.status === 'exam';
+  if (exam && s.exam.done && s.exam.task) { // online topshiriq: o'quvchi tugatdi yoki uning vaqti tugadi
+    app.innerHTML = head() + `<div class="card center"><h1>${s.exam.task.timeUp ? 'Vaqtingiz tugadi' : 'Barcha savollarga javob berdingiz'}</h1><p>${s.exam.task.timeUp ? "Shu paytgacha tasdiqlangan javoblaringiz qabul qilindi." : 'Javoblaringiz qabul qilindi.'} Natijalarni ustozingiz e'lon qiladi.</p><p class="mute">Sahifani yopishingiz mumkin.</p></div>`;
+    return;
+  }
+  if (exam && s.exam.done) {
+    app.innerHTML = head() +`<div class="card center"><div class="timer" id="timer"></div><h1>Barcha savollarga javob berdingiz</h1><p>Natijalar imtihon tugagach ko'rinadi. Sahifani yopmang.</p></div>`;
+    return tick();
+  }
+  const items = pageItems(), it = items[0], rv = s.reveal, locked = !exam && (s.answered || !!rv), k = it.kind;
+  if (drafts.length !== items.length) drafts = items.map(newDraft);
+  singlePage = items.length === 1;
+  const instant = !exam && (k === 'tf' || k === 'poll' || (k === 'choice' && !it.multi));
+  const hint = items.length > 1 ? `${items.length} ta savol — hammasiga javob bering` : HINT[k] || (it.multi ? 'Bir nechta javob' : '');
+  const counter = s.qTo && s.qTo > s.qNo ? `Savol ${s.qNo}–${s.qTo} / ${s.qTotal}` : `Savol ${s.qNo} / ${s.qTotal}`;
+  app.classList.add('wide', 'full'); // savol oynasi ekran bo'ylab
+  let card = `<div class="card qcard${items.length > 1 ? " multi" : ""}"><div class="row"><span class="tag">${counter}</span>${hint ? `<span class="tag warn">${hint}</span>` : ''}<div class="grow"></div><div class="timer" id="timer"></div></div>
+    ${blocksHtml(items.map((_, q) => q), blockHtml)}`;
+  if (rv) {
+    if (k === 'poll') card += `<p class="center mute" style="margin-top:16px">${s.answered ? 'Javobingiz uchun rahmat!' : 'Javob berilmadi'}</p>`;
+    else if (rv.pending) card += `<div class="result center">Javobingiz qabul qilindi — ustoz tekshiradi</div>`;
+    else card += `<div class="result center ${rv.ok ? 'ok' : rv.partial ? 'warn' : 'bad'}">${rv.ok ? "To'g'ri! +" + rv.points + ' ball' : rv.partial ? 'Qisman to\'g\'ri: +' + rv.points + ' ball' : s.answered ? "Noto'g'ri" : 'Javob berilmadi'}</div>`;
+  }
+  if (rv) card += gameBox(s);
+  if (rv && rv.explanation) card += explHtml(rv.explanation);
+  else if (locked && !rv) card += `<p class="center mute" style="margin-top:16px">Javobingiz qabul qilindi. Natija barcha javob bergach ko'rinadi.</p>`;
+  else if (PV) card += pvButtons();
+  else if (!instant) card += `<div class="center" style="margin-top:18px"><button class="pri big" id="submit" ${ready() ? '' : 'disabled'}>${exam ? (items.length > 1 ? 'Javoblarni tasdiqlash' : 'Javobni tasdiqlash') : 'Yuborish'}</button></div>`
+    + (exam ? `<p class="center mute">Tasdiqlangan javobni o'zgartirib bo'lmaydi, orqaga qaytish yo'q.</p>` : '');
+  card += '</div>';
+  app.innerHTML = (PV ? pvBar() : head()) + (it.passage ? `<div class="split">${passageHtml(it.passage)}<div>${card}</div></div>` : card);
+  if (!locked && items.length === 1) { // birinchi bo'sh maydonga kursor
+    const f = app.querySelector('[data-r=blank], [data-r=solveWork], [data-r=solveAns], input.gap, [data-r=open]');
+    if (f) f.focus({ preventScroll: true });
+  }
+  tick();
+}
+function endResult(s) {
+  const g = s.game;
+  if (g && g.type === 'teams' && g.team) return `<div class="result">${g.teamRank === 1 ? '🏆 ' : ''}${esc(g.team.name)} jamoasi: ${g.teamRank}-o'rin</div>`
+    + `<table class="tstand">${g.teams.map((t, i) => `<tr><td>${i + 1}</td><td><i class="tdot" style="background:${t.color}"></i>${esc(t.name)}</td><td><b>${t.avg}</b> ball</td></tr>`).join('')}</table><p>Sizning ballingiz: <b>${s.score}</b></p>`;
+  if (g && g.type === 'treasure') return `<div class="result">${g.rank <= 3 ? ['🥇', '🥈', '🥉'][g.rank - 1] + ' ' : ''}${g.rank}-o'rin <span class="mute">(${g.count} kishidan)</span></div><p>Tilla: <b>💰 ${g.gold}</b> · Ball: <b>${s.score}</b></p>`;
+  return `<div class="result">${s.rank <= 3 ? ['🥇', '🥈', '🥉'][s.rank - 1] + ' ' : ''}${s.rank}-o'rin <span class="mute">(${s.count} kishidan)</span></div><p>Jami: <b>${s.score}</b> ball</p>`;
+}
+const answerOf = (it, d) => isBank(it) ? d.map(j => it.bank[j]) : d;
+async function post(body) {
+  if (PV) return pvCheck(body.answers || []);
+  if (sending) return; sending = true;
+  const r = await fetch('/api/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, ...body }) }).catch(() => null);
+  if (!r || !r.ok) { sending = false; if (r) { const j = await r.json().catch(() => ({})); if (j.error) toast(j.error); } }
+}
+function submitPage() {
+  const items = pageItems();
+  if (state.status === 'exam') return post({ answers: items.map((it, q) => ({ idx: it.idx, selected: answerOf(it, drafts[q]) })) });
+  return post({ selected: answerOf(items[0], drafts[0]) });
+}
+function isOpen() { // hozir javob berish mumkinmi
+  if (!state || !pageItems().length) return false;
+  if (PV) return !PV.checked;
+  return state.status === 'exam' ? !state.exam.done : (state.status === 'question' && !state.answered);
+}
+function syncBtn() { const b = document.getElementById('submit'); if (b) b.disabled = !ready(); }
+const blockOf = el => { const bl = el.closest && el.closest('[data-q]'); return bl ? +bl.dataset.q : 0; };
+app.addEventListener('click', e => {
+  if (!isOpen() || e.target.closest('[data-chip]')) return; // bloklar alohida (sudrash) ishlaydi
+  if (e.target.id === 'submit') { if (ready()) submitPage(); return; }
+  const q = blockOf(e.target), it = pageItems()[q], exam = state.status === 'exam', b = e.target.closest('.ans, .iopt'), mv = e.target.closest('[data-mv]'), tok = e.target.closest('.tok');
+  if (!it) return;
+  const tf = e.target.closest('[data-tf]');
+  if (tf && it.tfc) { const x = tfOf(drafts[q]); drafts[q] = tf.dataset.tf === 'True' ? 'True' : 'False' + (x.v === 'False' && x.t.trim() ? '. ' + x.t : ''); rerender(q); if (tf.dataset.tf === 'False') { const ta = app.querySelector(`.qblock[data-q="${q}"] [data-r=tfc]`); if (ta) ta.focus(); } return; }
+  if (e.target.closest('[data-pad]') && it.kind === 'math') { openMathPad(drafts[q], v => { if (v !== null) { drafts[q] = v; rerender(q); } }); return; }
+  if (tok && it.kind === 'finderr') { const i = +tok.dataset.t; drafts[q] = drafts[q].includes(i) ? drafts[q].filter(x => x !== i) : [...drafts[q], i]; tok.classList.toggle('sel'); return syncBtn(); }
+  if (b) {
+    const id = Number(b.dataset.id), single = it.kind !== 'choice' || !it.multi;
+    if (single && !exam) return post({ selected: [id] });
+    if (!single && it.pick && !drafts[q].includes(id) && drafts[q].length >= it.pick) return toast(`Faqat ${it.pick} ta variant tanlanadi — avval birini olib tashlang`);
+    drafts[q] = single ? (state.free && drafts[q][0] === id ? [] : [id]) : drafts[q].includes(id) ? drafts[q].filter(x => x !== id) : [...drafts[q], id];
+    return rerender(q);
+  }
+  if (mv) { const d = drafts[q], n = +mv.dataset.n, m = n + +mv.dataset.mv; [d[n], d[m]] = [d[m], d[n]]; return rerender(q); }
+});
+app.addEventListener('input', e => {
+  if (!isOpen()) return;
+  const t = e.target, r = t.dataset.r, q = blockOf(t);
+  if (r === 'blank' || r === 'fix' || r === 'open' || r === 'code') drafts[q] = t.value;
+  else if (r === 'tfc') drafts[q] = 'False' + (t.value.trim() ? '. ' + t.value : '');
+  else if (r === 'solveAns') drafts[q].answer = t.value;
+  else if (r === 'solveWork') drafts[q].work = t.value;
+  else if (t.dataset.g !== undefined && t.tagName === 'INPUT') { drafts[q][+t.dataset.g] = t.value; t.size = Math.max(6, t.value.length + 1); }
+  else return;
+  if (r === 'open') { const wc = t.closest('.qblock').querySelector('[data-r=wc]'); if (wc) wc.textContent = words(t.value) + " so'z"; }
+  if (state.free) freeMarks();
+  syncBtn();
+});
+app.addEventListener('change', e => {
+  const t = e.target, i = t.dataset.i, q = blockOf(t);
+  if (t.tagName !== 'SELECT' || !isOpen()) return;
+  if (t.dataset.dd) { drafts[q] = t.value === '' ? [] : [Number(t.value)]; return state.free && freeMarks(); }
+  if (i !== undefined) drafts[q][i] = t.value === '' ? null : Number(t.value);
+  if (t.dataset.g !== undefined) drafts[q][+t.dataset.g] = t.value;
+  if (state.free) freeMarks();
+  syncBtn();
+});
+app.addEventListener('keydown', e => {
+  const t = e.target;
+  if (state && state.free && e.key === 'Enter' && t.tagName === 'INPUT') { // erkin tartib: Enter — keyingi maydonga (topshirmaydi)
+    e.preventDefault(); const all = [...app.querySelectorAll('.fqs input[type=text], .fqs select')], n = all[all.indexOf(t) + 1]; if (n) n.focus(); return;
+  }
+  if (e.key === 'Enter' && (t.dataset.r === 'blank' || t.dataset.r === 'solveAns') && isOpen() && ready()) return submitPage();
+  if (e.key === 'Enter' && t.classList.contains('gap')) { // keyingi bo'sh joyga o'tish
+    e.preventDefault(); const all = [...app.querySelectorAll('input.gap, select.gap')], n = all[all.indexOf(t) + 1];
+    if (n) n.focus(); else if (ready()) submitPage();
+    return;
+  }
+  if (t.classList.contains('codeed') && !t.disabled) { // kod muharriri: Tab — 4 bo'shliq, Enter — oldingi qator chekinishi saqlanadi
+    const a = t.selectionStart, b = t.selectionEnd, v = t.value;
+    const put = s => { t.setRangeText(s, a, b, 'end'); t.dispatchEvent(new Event('input', { bubbles: true })); };
+    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); put('    '); }
+    else if (e.key === 'Enter') { e.preventDefault(); const line = v.slice(v.lastIndexOf('\n', a - 1) + 1, a), ind = (line.match(/^\s*/) || [''])[0] + (/[:{([]\s*$/.test(line) ? '    ' : ''); put('\n' + ind); }
+  }
+});
+
+// ================= Sudrab tashlash (drag & drop): sichqoncha va barmoq (bosish ham ishlaydi) =================
+let dnd = null;
+function chipAction(q, chip, target, x) { // chip — sudralgan blok; target — qo'yilgan joy (null — oddiy bosish)
+  const it = pageItems()[q], d = drafts[q], type = chip.dataset.chip;
+  if (!it) return;
+  const slot = target && target.closest('.slot[data-g]'), line = target && target.closest('[data-drop=line]'), onChip = target && target.closest('[data-chip=line]');
+  if (isBank(it)) {
+    if (type === 'bank') {
+      const j = +chip.dataset.w;
+      if (!target) { const g = d.indexOf(null); if (g >= 0) d[g] = j; }
+      else if (slot) d[+slot.dataset.g] = j;
+    } else if (type === 'slot') {
+      const g = +chip.dataset.g;
+      if (!target) d[g] = null;
+      else if (slot) { const g2 = +slot.dataset.g; [d[g], d[g2]] = [d[g2], d[g]]; }
+      else d[g] = null;
+    }
+  } else if (it.kind === 'words') {
+    const at = () => { if (!onChip) return d.length; const n = +onChip.dataset.n, r = onChip.getBoundingClientRect(); return x > r.left + r.width / 2 ? n + 1 : n; };
+    if (type === 'tile') {
+      const j = +chip.dataset.w;
+      if (!target) d.push(j); else if (line) d.splice(at(), 0, j);
+    } else if (type === 'line') {
+      const n = +chip.dataset.n;
+      if (!target) d.splice(n, 1);
+      else if (line) { let m = at(); const [w] = d.splice(n, 1); if (m > n) m--; d.splice(m, 0, w); }
+      else d.splice(n, 1);
+    }
+  }
+  rerender(q);
+}
+app.addEventListener('pointerdown', e => {
+  const chip = e.target.closest('[data-chip]');
+  if (!chip || !isOpen() || e.button > 0) return;
+  e.preventDefault();
+  dnd = { chip, q: blockOf(chip), x: e.clientX, y: e.clientY, moved: false };
+});
+document.addEventListener('pointermove', e => {
+  if (!dnd) return;
+  if (!dnd.moved) {
+    if (Math.hypot(e.clientX - dnd.x, e.clientY - dnd.y) < 6) return;
+    dnd.moved = true;
+    const r = dnd.chip.getBoundingClientRect();
+    dnd.ghost = dnd.chip.cloneNode(true); dnd.ghost.className = 'chip dnd-ghost'; dnd.ghost.removeAttribute('data-chip');
+    dnd.dx = e.clientX - r.left; dnd.dy = e.clientY - r.top;
+    app.appendChild(dnd.ghost); dnd.chip.classList.add('dragging');
+  }
+  dnd.ghost.style.left = (e.clientX - dnd.dx) + 'px'; dnd.ghost.style.top = (e.clientY - dnd.dy) + 'px';
+  app.querySelectorAll('.over').forEach(x => x.classList.remove('over'));
+  const t = document.elementFromPoint(e.clientX, e.clientY), z = t && t.closest('.slot, [data-drop]');
+  if (z && blockOf(z) === dnd.q) z.classList.add('over');
+});
+document.addEventListener('pointerup', e => {
+  if (!dnd) return;
+  const d = dnd; dnd = null;
+  if (!d.moved) return chipAction(d.q, d.chip, null, e.clientX); // bosish
+  d.ghost.remove();
+  const t = document.elementFromPoint(e.clientX, e.clientY);
+  chipAction(d.q, d.chip, t && blockOf(t) === d.q ? t : document.body, e.clientX);
+});
+document.addEventListener('pointercancel', () => { if (dnd && dnd.ghost) dnd.ghost.remove(); dnd = null; render(); });
+
+// ================= Erkin tartib (ingliz tili, IELTS uslubi) =================
+// Hamma savollar birdan; o'quvchi pastdagi raqamlar orqali istalgan savolga o'tadi, javobini vaqt tugaguncha o'zgartiradi.
+// Javoblar har 0.8 soniyada serverga saqlanadi (kompyuter o'chsa ham yo'qolmaydi); "Topshirish" yoki vaqt tugashi — yakuniy.
+const FREE = { parts: [], partOf: [], cur: 0, sent: [], saving: false, err: '', last: 0 };
+function filled(it, d) {
+  if (d == null) return false;
+  const k = it.kind;
+  if (k === 'open' && it.tfc) return tfDone(d);
+  if (typeof d === 'string') return !!d.trim() && !(k === 'code' && d.trim() === String(it.starter || '').trim()) && !(k === 'fix' && d.trim() === String(it.wrong || '').trim());
+  if (k === 'solve') return !!String(d.answer || '').trim() || !!String(d.work || '').trim();
+  if (k === 'order') return d.some((v, i) => v !== it.options[i].id);
+  if (Array.isArray(d)) return d.some(v => v !== null && v !== undefined && String(v).trim() !== '');
+  return false;
+}
+function freeInit(st) {
+  drafts = st.items.map(it => st.draft && st.draft[it.idx] != null ? st.draft[it.idx] : newDraft(it));
+  FREE.sent = drafts.map(d => JSON.stringify(d));
+  // bo'limlar (Part): o'qish matni bo'lgan har bir guruh — alohida; matnsiz ketma-ket savollar — bitta bo'lim
+  const pos = new Map(st.items.map((it, q) => [it.idx, q])); FREE.parts = []; FREE.partOf = [];
+  let last = null;
+  for (const pg of st.pages) {
+    const qs = pg.map(i => pos.get(i)), pi = st.items[qs[0]].pi;
+    if (pi == null && last && last.pi == null) last.qs.push(...qs); else { last = { pi, qs: [...qs] }; FREE.parts.push(last); }
+  }
+  FREE.parts.forEach((pt, k) => pt.qs.forEach(q => { FREE.partOf[q] = k; }));
+  let n = 0; st.items.forEach(it => { it.n1 = n + 1; n += it.qn; it.n2 = n; }); // savol raqamlari (bo'sh joyli matn — bir nechta raqam)
+  FREE.cur = 0; FREE.err = ''; FREE.stop = false;
+}
+// bo'sh joyli matnda har bir bo'sh joy alohida raqam: j-raqamga javob yozilganmi
+const gapDone = (it, d, j) => it.kind === 'cloze' && Array.isArray(d) && d.length === it.qn ? d[j] != null && String(d[j]).trim() !== '' : filled(it, d);
+const doneCount = (it, d) => [...Array(it.qn)].filter((_, j) => gapDone(it, d, j)).length;
+const numLabel = it => !it.qn ? '•' : it.n2 > it.n1 ? `${it.n1}–${it.n2}` : `${it.n1}`;
+function freeChoice(it, sel) {
+  const picked = new Set(sel || []);
+  if (it.dd) return `<select class="ddsel" data-dd="1"><option value="">— Select —</option>${it.options.map(o => `<option value="${o.id}" ${picked.has(o.id) ? 'selected' : ''}>${esc(o.text)}</option>`).join('')}</select>`;
+  return (it.pick ? `<div class="ipick">Choose ${['', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE'][it.pick] || it.pick} letters (${picked.size}/${it.pick})</div>` : '')
+    + `<div class="iopts${it.tfng ? ' tfng' : ''}">${it.options.map((o, n) => `<button class="iopt${picked.has(o.id) ? ' sel' : ''}" data-id="${o.id}"><span class="ibox${it.multi ? ' chk' : ''}"></span>${it.tfng ? '' : `<b>${LET[n]}</b>`}<span>${fmt(o.text)}</span></button>`).join('')}</div>`;
+}
+function freeBlock(q) {
+  const items = state.items, it = items[q], sel = drafts[q], pt = FREE.parts[FREE.partOf[q]], first = pt.qs[0] === q;
+  const prev = first ? null : items[q - 1].head, head = it.head && it.head !== prev ? `<div class="qhead">${fmt(it.head)}</div>` : '';
+  const sameAsHead = it.head && it.head.split('\n')[0].trim() === String(it.text || '').trim();
+  let text = sameAsHead ? '' : `<div class="itext">${fmt(it.text)}</div>`, body;
+  if (it.kind === 'choice') body = freeChoice(it, sel);
+  else if (it.kind === 'blank' || (it.kind === 'open' && /_{3,}/.test(it.text || ''))) { // ochiq javob matnida ____ bo'lsa — javob shu joyga yoziladi
+    const inp = `<input type="text" class="gap" data-r="${it.kind}" maxlength="${it.kind === 'open' ? 300 : 200}" autocomplete="off" spellcheck="false" value="${esc(sel || '')}">`, root = it.root ? `<span class="root">(${esc(it.root)})</span>` : '';
+    const m = /_{3,}|…{2,}|\.{4,}/.exec(it.text || '');
+    if (m) { text = `<div class="itext">${fmt(it.text.slice(0, m.index))}${inp}${fmt(it.text.slice(m.index + m[0].length))}${root}</div>`; body = ''; } // bo'sh joy matn ichida
+    else body = inp + root;
+  } else body = qBody(it, sel, false, null);
+  return `<div class="qblock" data-q="${q}" id="fq${q}">${head}<div class="iq"><span class="qnum${filled(it, sel) ? ' done' : ''}">${numLabel(it)}</span><div class="grow">${wrap2(it, text + imgTag(it.image), body)}</div></div></div>`;
+}
+function freeNav() {
+  const items = state.items;
+  return FREE.parts.map((pt, k) => {
+    const all = pt.qs.reduce((t, q) => t + items[q].qn, 0), done = pt.qs.reduce((t, q) => t + doneCount(items[q], drafts[q]), 0);
+    const nums = pt.qs.flatMap(q => { const it = items[q]; return it.qn ? [...Array(it.qn)].map((_, j) => `<button class="nb${gapDone(it, drafts[q], j) ? ' done' : ''}" data-goto="${q}" data-gap="${j}">${it.n1 + j}</button>`) : []; }).join('');
+    return `<div class="npart${k === FREE.cur ? ' on' : ''}" data-part="${k}"><div class="nhead">Part ${k + 1}<span>${done} of ${all} questions</span></div><div class="nnums">${nums}</div></div>`;
+  }).join('') + (miss => `<button class="pri fin" id="ffin" ${miss ? `disabled title="Avval barcha savollarga javob bering"` : ''}>Topshirish${miss ? ` <small>(${miss} ta qoldi)</small>` : ''}</button>`)(freeMiss());
+}
+function renderFree() {
+  const s = state, pt = FREE.parts[FREE.cur], ps = pt.pi != null ? s.passages[pt.pi] : null;
+  app.classList.add('free'); document.body.classList.add('free');
+  const qs = `<div class="fptitle">Part ${FREE.cur + 1}</div>` + blocksHtml(pt.qs, freeBlock);
+  app.innerHTML = `<div class="fwrap"><div class="ftop"><span class="ftitle">${esc(s.title)}</span><span class="mute">${esc(s.name)}</span><span class="grow"></span><span class="fsave" id="fsave"></span><span class="timer" id="timer"></span></div>
+    <div class="fbody" id="fbody">${ps ? `<div class="fpane fpass" style="--pw:${FREE.pw || 50}%">${passageHtml(ps)}</div><div class="fgrip" id="fgrip" title="Kenglikni o'zgartirish">↔</div><div class="fpane fqs">${qs}</div>` : `<div class="fpane fqs solo">${qs}</div>`}</div>
+    <div class="fnav" id="fnav">${freeNav()}</div></div>`;
+  saveMark(); tick();
+}
+function freeMarks() { // raqamlar paneli va savol raqamlari (javob berilganmi)
+  const nav = document.getElementById('fnav'); if (!nav) return;
+  const sc = nav.scrollLeft; nav.innerHTML = freeNav(); nav.scrollLeft = sc;
+  app.querySelectorAll('.qblock[data-q]').forEach(bl => { const q = +bl.dataset.q, n = bl.querySelector('.qnum'); if (n) n.classList.toggle('done', filled(state.items[q], drafts[q])); });
+}
+function freeGo(q, gap) {
+  const k = FREE.partOf[q];
+  if (k !== FREE.cur) { FREE.cur = k; renderFree(); }
+  const bl = document.getElementById('fq' + q); if (!bl) return;
+  bl.scrollIntoView({ block: 'start', behavior: 'smooth' }); bl.classList.remove('flash'); void bl.offsetWidth; bl.classList.add('flash');
+  const f = bl.querySelector(`[data-g="${gap || 0}"]`) || bl.querySelector('input[type=text], select, textarea'); if (f) setTimeout(() => f.focus({ preventScroll: true }), 300);
+}
+function saveMark() { const el = document.getElementById('fsave'); if (!el) return; el.className = 'fsave' + (FREE.err ? ' bad' : ''); el.textContent = FREE.err || (FREE.saving ? 'Saqlanmoqda…' : FREE.last ? '✓ Javoblar saqlandi' : ''); }
+const freePayload = qs => qs.map(q => { const it = state.items[q], f = filled(it, drafts[q]); return { idx: it.idx, d: f ? drafts[q] : null, a: f ? answerOf(it, drafts[q]) : null }; });
+async function freeFlush(all) { // o'zgargan javoblarni serverga saqlash
+  if (!state || !state.free || FREE.saving || FREE.stop || state.exam.done) return;
+  const qs = state.items.map((_, q) => q).filter(q => all || JSON.stringify(drafts[q]) !== FREE.sent[q]);
+  if (!qs.length) return;
+  const snap = qs.map(q => JSON.stringify(drafts[q]));
+  FREE.saving = true; saveMark();
+  const r = await fetch('/api/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, list: freePayload(qs) }) }).catch(() => null);
+  FREE.saving = false;
+  if (r && r.ok) { qs.forEach((q, j) => { FREE.sent[q] = snap[j]; }); FREE.err = ''; FREE.last = Date.now(); }
+  else if (r) { const j = await r.json().catch(() => ({})); FREE.err = j.error || 'Saqlanmadi'; if (r.status === 400) FREE.stop = true; } // vaqt tugagan yoki topshirilgan
+  else FREE.err = "⚠ Aloqa yo'q — javoblar hali saqlanmadi";
+  saveMark();
+}
+setInterval(() => { if (state && state.free && !state.exam.done) freeFlush(); }, 800);
+const freeMiss = () => state.items.reduce((t, it, q) => t + (it.kind === 'open' && it.optional ? 0 : it.qn - doneCount(it, drafts[q])), 0); // topshirish faqat hamma savolga javob berilgach
+function freeFinish() {
+  const items = state.items, miss = freeMiss();
+  if (miss) return toast(`Avval barcha savollarga javob bering — ${miss} ta savol qoldi`);
+  const ov = document.createElement('div'); ov.className = 'modal-ov';
+  ov.innerHTML = `<div class="card modal center" role="dialog"><h2>Javoblarni topshirasizmi?</h2>
+    ${miss ? `<p><b style="color:var(--bad)">${miss} ta savolga javob berilmagan.</b></p>` : '<p>Barcha savollarga javob berdingiz.</p>'}
+    <p class="mute">Topshirgandan keyin javoblarni o'zgartirib bo'lmaydi.</p><div class="err" id="ferr"></div>
+    <div class="row" style="justify-content:center;gap:10px"><button data-x>Ortga qaytish</button><button class="pri" data-ok>Ha, topshiraman</button></div></div>`;
+  app.appendChild(ov); // #app ichida — himoya tizimi uni begona (kengaytma) element deb hisoblamaydi
+  ov.addEventListener('click', async e => {
+    if (e.target === ov || e.target.closest('[data-x]')) return ov.remove();
+    const b = e.target.closest('[data-ok]'); if (!b || b.disabled) return;
+    b.disabled = true;
+    const r = await fetch('/api/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, list: freePayload(items.map((_, q) => q)) }) }).catch(() => null);
+    if (r && r.ok) return ov.remove();
+    const j = r ? await r.json().catch(() => ({})) : {}; b.disabled = false;
+    ov.querySelector('#ferr').textContent = j.error || "Aloqa yo'q — qayta urinib ko'ring";
+  });
+}
+app.addEventListener('click', e => {
+  if (!state || !state.free || state.exam.done) return;
+  const g = e.target.closest('[data-goto]'); if (g) return freeGo(+g.dataset.goto, +g.dataset.gap || 0);
+  if (e.target.closest('#ffin')) return freeFinish();
+  const pp = e.target.closest('[data-part]'); if (pp && +pp.dataset.part !== FREE.cur) { FREE.cur = +pp.dataset.part; renderFree(); const f = app.querySelector('.fqs'); if (f) f.scrollTop = 0; }
+});
+app.addEventListener('pointerdown', e => { // matn va savollar orasidagi chegarani surish
+  if (!e.target.closest('#fgrip')) return;
+  e.preventDefault(); const body = document.getElementById('fbody'), pass = app.querySelector('.fpass'), r = body.getBoundingClientRect();
+  const mv = ev => { FREE.pw = Math.min(75, Math.max(25, (ev.clientX - r.left) / r.width * 100)); pass.style.setProperty('--pw', FREE.pw + '%'); };
+  const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); };
+  document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+});
+window.addEventListener('pagehide', () => { if (state && state.free && !state.exam.done) navigator.sendBeacon('/api/draft', new Blob([JSON.stringify({ token, list: freePayload(state.items.map((_, q) => q).filter(q => JSON.stringify(drafts[q]) !== FREE.sent[q])) })], { type: 'application/json' })); });
+
+function tick() {
+  const t = document.getElementById('timer');
+  if (!t || !state) return;
+  const r = Math.max(0, Math.ceil((endAt - performance.now()) / 1000));
+  if (PV) t.textContent = '';
+  else if (state.status === 'exam') { t.textContent = Math.floor(r / 60) + ':' + String(r % 60).padStart(2, '0'); if (state.free) { t.classList.toggle('danger', r <= 60); t.classList.toggle('warn', r > 60 && r <= 300); if (r === 0) freeFlush(); } }
+  else t.textContent = state.status === 'question' ? r : '';
+}
+setInterval(tick, 250);
+
+// ================= Himoya: nusxalash, to'liq ekran, kengaytmalar =================
+// Qo'shilgandan to test tugaguncha ishlaydi. Qoidabuzarliklar faqat savol/imtihon paytida ustozga hisoblanadi.
+const guarded = () => !!(token && state && state.status !== 'ended');
+const active = () => !!(token && state && (state.status === 'question' || (state.status === 'exam' && !state.exam.done)));
+function viol(type, detail) { if (active()) navigator.sendBeacon('/api/blur', new Blob([JSON.stringify({ token, type, detail })], { type: 'application/json' })); }
+const toastEl = Object.assign(document.createElement('div'), { id: 'toast', className: 'guard-toast' });
+document.body.appendChild(toastEl);
+let toastT;
+function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2500); }
+
+// --- To'liq ekran ---
+const FS_OK = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled); // iPhone Safari'da yo'q — u yerda talab qilinmaydi
+const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function goFs() {
+  if (!FS_OK || isFs()) return;
+  const el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
+  try { const p = f.call(el, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => { }); } catch (e) { }
+  // Chrome/Edge: Esc bir marta bosilganda chiqmaydi (uzoq bosib turish kerak)
+  if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['Escape']).catch(() => { });
+}
+const fsOv = document.createElement('div');
+fsOv.id = 'fsov'; fsOv.className = 'guard-ov';
+fsOv.innerHTML = `<div class="card center"><h1>To'liq ekran rejimi</h1>
+  <p>Test faqat to'liq ekranda ishlaydi. To'liq ekrandan chiqish ustozga qayd etiladi.</p>
+  <button class="pri big" id="fsbtn">To'liq ekranga o'tish</button></div>`;
+document.body.appendChild(fsOv);
+fsOv.querySelector('#fsbtn').onclick = goFs;
+function updFs() { fsOv.classList.toggle('show', FS_OK && guarded() && !isFs()); document.body.classList.toggle('guard', guarded()); }
+const onFsChange = () => { if (!isFs() && guarded()) { viol('fs'); } updFs(); };
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+
+// --- Nusxalash / qo'yish / kesish, o'ng tugma, belgilash, sudrash ---
+const isField = t => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+for (const ev of ['copy', 'cut', 'paste'])
+  document.addEventListener(ev, e => { if (!guarded()) return; e.preventDefault(); viol('copy'); toast("Nusxalash va qo'yish taqiqlangan"); }, true);
+document.addEventListener('contextmenu', e => { if (guarded()) e.preventDefault(); }, true);
+document.addEventListener('selectstart', e => { if (guarded() && !isField(e.target)) e.preventDefault(); }, true);
+for (const ev of ['dragstart', 'drop']) document.addEventListener(ev, e => { if (guarded()) e.preventDefault(); }, true);
+
+// --- Taqiqlangan tugmalar ---
+document.addEventListener('keydown', e => {
+  if (!guarded()) return;
+  const k = (e.key || '').toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  const clip = mod && !e.shiftKey && ['c', 'v', 'x', 'insert'].includes(k) || (e.shiftKey && k === 'insert');
+  const bad = clip || (mod && ['a', 'p', 's', 'u', 'f', 'g', 'j'].includes(k)) || k === 'f12' || (mod && e.shiftKey && ['i', 'j', 'c', 'k'].includes(k)) || k === 'printscreen';
+  if (!bad) return;
+  e.preventDefault(); e.stopPropagation();
+  viol(clip ? 'copy' : 'keys'); toast(clip ? "Nusxalash va qo'yish taqiqlangan" : 'Bu tugma test vaqtida taqiqlangan');
+}, true);
+document.addEventListener('keyup', e => { // PrintScreen keydown'ni ba'zi tizimlar yubormaydi
+  if (guarded() && e.key === 'PrintScreen') { try { navigator.clipboard.writeText(''); } catch (er) { } viol('keys'); toast('Ekran rasmini olish taqiqlangan'); }
+}, true);
+
+// --- Oynadan chiqish ---
+document.addEventListener('visibilitychange', () => { if (document.hidden) viol('blur'); });
+window.addEventListener('blur', () => { if (!fsOv.contains(document.activeElement)) viol('blur'); });
+
+// --- Brauzer kengaytmalarini aniqlash ---
+// Veb-sahifa kengaytmani o'chira olmaydi; lekin sahifaga element qo'shadigan kengaytmalarni (Grammarly, tarjimon,
+// AI yordamchilar, "screenshot" vositalari) ko'rib qoladi va ustozga xabar beradi.
+const OWN = new Set(['HEADER', 'SCRIPT', 'STYLE', 'LINK', 'META', 'TITLE', 'HEAD', 'BODY', 'NOSCRIPT']);
+const ownNode = n => OWN.has(n.tagName) || n.id === 'app' || n.id === 'fsov' || n.id === 'toast' || n.id === 'extbar' || (n.classList && (n.classList.contains('mpad-ov') || n.classList.contains('themebtn'))); // themebtn — platformaning o'z tungi rejim tugmasi
+const extFound = new Set(); let pendingExt = false;
+const extBar = Object.assign(document.createElement('div'), { id: 'extbar', className: 'guard-ext' });
+document.body.appendChild(extBar);
+function flagExt(sig) {
+  if (extFound.has(sig)) return;
+  extFound.add(sig);
+  // nima topilgani ko'rsatiladi — ustoz va o'quvchi qaysi kengaytma ekanini bilishi uchun
+  extBar.textContent = `⚠ Brauzer kengaytmasi aniqlandi (${[...extFound].join(', ')}). Uni o'chiring — bu ustozga qayd etildi.`;
+  extBar.classList.add('show');
+  console.warn('[himoya] kengaytma belgisi:', sig);
+  if (active()) viol('ext', sig); else pendingExt = true;
+}
+function scanNode(n) {
+  if (n.nodeType !== 1) return;
+  const tag = n.tagName, parent = n.parentElement;
+  if ((parent === document.body || parent === document.documentElement) && !ownNode(n)) return flagExt('el:' + tag.toLowerCase());
+  if (tag.includes('-') && !tag.startsWith('MATH')) return flagExt('ce:' + tag.toLowerCase()); // maxsus element (masalan, grammarly-extension)
+  if (tag === 'IFRAME') return flagExt('iframe');
+}
+function scanAttrs() {
+  const h = document.documentElement, b = document.body;
+  if (/translated-(ltr|rtl)/.test(h.className)) flagExt('translate');
+  for (const a of [...h.attributes, ...b.attributes]) if (/^data-(gr-|new-gr|lt-|grammarly)|^(cz-shortcut|data-dashlane|data-lastpass)/i.test(a.name)) flagExt('attr:' + a.name);
+}
+function fullScan() { [...document.documentElement.children, ...document.body.children].forEach(scanNode); document.querySelectorAll('iframe, *[class*="grammarly"]').forEach(n => flagExt(n.tagName === 'IFRAME' ? 'iframe' : 'grammarly')); scanAttrs(); }
+new MutationObserver(ms => {
+  for (const m of ms) {
+    if (m.type === 'attributes') { scanAttrs(); continue; }
+    m.addedNodes.forEach(scanNode);
+  }
+}).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-gr-ext-installed', 'data-new-gr-c-s-check-loaded', 'data-lt-installed'] });
+fullScan(); setTimeout(fullScan, 1500); setTimeout(fullScan, 5000);
+
+// ================= Ko'rish rejimi (ustoz uchun): /?preview=<test id> =================
+function pvBar() {
+  const n = PV.quiz.pages.length, p = PV.page;
+  return `<div class="pvbar"><span class="tag warn">👁 Ko'rish rejimi</span><b class="grow pvtitle">${esc(PV.quiz.title)}</b>
+    <span class="mute">${PV.quiz.qTotal} ta savol · ${PV.quiz.points} ball</span>
+    <button data-pv="prev" ${p ? '' : 'disabled'}>←</button><select data-pv="jump">${PV.quiz.pages.map((pg, i) => `<option value="${i}" ${i === p ? 'selected' : ''}>${pg.slide ? 'Slayd' : pg.qTo > pg.qNo ? `Savol ${pg.qNo}–${pg.qTo}` : `Savol ${pg.qNo}`}</option>`).join('')}</select><button data-pv="next" ${p < n - 1 ? '' : 'disabled'}>→</button>
+    <button data-pv="close">✕ Yopish</button></div><p class="mute pvnote">Hech narsa saqlanmaydi. Imtihonda savollar va variantlar har bir o'quvchida boshqa tartibda chiqadi.</p>`;
+}
+function pvButtons() {
+  const last = PV.page >= PV.quiz.pages.length - 1;
+  return `<div class="center pvbtns"><button class="pri big" id="submit" ${ready() ? '' : 'disabled'}>Tekshirish</button><button class="big" data-pv="reveal">To'g'ri javobni ko'rsatish</button>${last ? '' : '<button class="big" data-pv="next">Keyingi →</button>'}</div>`;
+}
+function pvResult(r) {
+  let h;
+  if (r.poll) h = `<div class="result center">So'rov — ballsiz</div>`;
+  else if (r.pending) h = `<div class="result center">${r.answered ? 'Ochiq javob' : 'Javob yozilmadi'} — ustoz yoki AI baholaydi (${r.max} ball)</div>${r.sample ? `<div class="pvsample"><b>Namunaviy javob / mezon:</b><div>${fmt(r.sample)}</div></div>` : ''}`;
+  else h = `<div class="result center ${!r.answered ? '' : r.ok ? 'ok' : r.partial ? 'warn' : 'bad'}">${!r.answered ? "Javob berilmadi — to'g'ri javob ko'rsatildi" : r.ok ? "To'g'ri! " + r.points + ' / ' + r.max + ' ball' : r.partial ? "Qisman to'g'ri: " + r.points + ' / ' + r.max + ' ball' : "Noto'g'ri · 0 / " + r.max + ' ball'}</div>`;
+  return h + (r.explanation ? explHtml(r.explanation) : '');
+}
+async function pvCheck(answers) {
+  if (sending) return; sending = true;
+  const r = await fetch(`/api/quizzes/${PREVIEW_ID}/preview-check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }) }).catch(() => null);
+  sending = false;
+  if (!r || !r.ok) return toast('Tekshirib bo\'lmadi');
+  PV.checked = (await r.json()).results; pvShow(true);
+}
+function pvShow(keep) {
+  const pg = PV.quiz.pages[PV.page];
+  if (!keep) PV.checked = null;
+  if (pg.slide) { state = { status: 'slide', item: pg.slide, name: '', score: 0 }; app.classList.remove('wide', 'full'); app.innerHTML = pvBar() + slideStage(pg.slide, '') + `<div class="center pvbtns">${PV.page < PV.quiz.pages.length - 1 ? '<button class="pri big" data-pv="next">Keyingi →</button>' : ''}</div>`; return; }
+  state = { status: 'exam', title: PV.quiz.title, name: '', score: 0, qNo: pg.qNo, qTo: pg.qTo, qTotal: PV.quiz.qTotal, exam: { remainingMs: 0, done: false }, items: pg.items, item: pg.items[0] };
+  if (!keep) drafts = pg.items.map(newDraft);
+  render();
+  if (PV.checked) { const b = app.querySelector('.pvbtns'); if (b) b.outerHTML = `<div class="center pvbtns"><button class="big" data-pv="retry">↺ Qayta urinish</button>${PV.page < PV.quiz.pages.length - 1 ? '<button class="pri big" data-pv="next">Keyingi →</button>' : '<button class="pri big" data-pv="close">Tugatish</button>'}</div>`; }
+}
+function pvGo(n) { PV.page = Math.max(0, Math.min(PV.quiz.pages.length - 1, n)); pvShow(false); scrollTo(0, 0); }
+document.addEventListener('click', e => {
+  const b = PV && e.target.closest('[data-pv]'); if (!b || b.tagName === 'SELECT') return;
+  const a = b.dataset.pv;
+  if (a === 'prev') pvGo(PV.page - 1);
+  else if (a === 'next') pvGo(PV.page + 1);
+  else if (a === 'retry') pvShow(false);
+  else if (a === 'reveal') pvCheck(pageItems().map(it => ({ idx: it.idx, selected: null })));
+  else if (a === 'close') { window.close(); setTimeout(() => { location.href = '/teacher'; }, 150); }
+}, true);
+document.addEventListener('change', e => { if (PV && e.target.dataset && e.target.dataset.pv === 'jump') pvGo(+e.target.value); });
+async function startPreview() {
+  document.title = "Ko'rish — Interaktiv test";
+  const r = await fetch(`/api/quizzes/${PREVIEW_ID}/preview`).catch(() => null);
+  if (!r || !r.ok) { app.innerHTML = `<div class="card center"><h2>Testni ochib bo'lmadi</h2><p>${r && r.status === 401 ? "Avval ustoz panelida tizimga kiring." : 'Test topilmadi yoki uni ko\'rishga ruxsat yo\'q.'}</p><a class="btn" href="/teacher">Ustoz paneli</a></div>`; return; }
+  const quiz = await r.json();
+  if (!quiz.pages.length) { app.innerHTML = `<div class="card center"><h2>${esc(quiz.title)}</h2><p>Bu testda hali savol yo'q.</p></div>`; return; }
+  PV = { quiz, page: 0, checked: null }; pvShow(false);
+}
+PREVIEW_ID ? startPreview() : token ? connect() : showJoin();
+</script>
+</body>
+</html>
