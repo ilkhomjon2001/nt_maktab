@@ -211,8 +211,20 @@ function evHtml(e){
     + '</div><div class="ops">'+ops.join('')+'</div></div>';
 }
 
+function engYaqin(){ // bugundan keyingi birinchi tadbir, bo'lmasa — oxirgisi
+  const t=bugun(), kel=D.tadbirlar.filter(e=>e.sana>=t).sort((a,b)=>a.sana<b.sana?-1:1);
+  if (kel.length) return kel[0];
+  const o=D.tadbirlar.slice().sort((a,b)=>a.sana<b.sana?1:-1);
+  return o[0]||null;
+}
 function guruhlab(list){
-  if (!list.length) return '<div class="empty">Bu davrda tadbir yoʻq.</div>';
+  if (!list.length){
+    const y=engYaqin();
+    if (!D.tadbirlar.length) return '<div class="empty">Hali tadbir qoʻshilmagan.'+(D.men.super?'<br><br>Excel rejasini yuklash uchun tepadagi «3-chorak rejasini yuklash» tugmasini bosing.':'')+'</div>';
+    if (!y) return '<div class="empty">Bu davrda tadbir yoʻq.</div>';
+    return '<div class="empty">Bu davrda tadbir yoʻq.<br>Eng yaqin tadbir: <b>'+esc(sanaMatn(y.sana))+'</b> — '+esc(y.nomi)+
+      '<br><br><button class="pri" id="otish">Oʻsha davrga oʻtish</button></div>';
+  }
   let out='', oxirgi='';
   for (const e of list){
     const d=obj(e.sana);
@@ -289,6 +301,8 @@ function royxat(){
   const q=document.getElementById('fQ');
   q.oninput=e=>{filtr.q=e.target.value;const pos=e.target.selectionStart;royxat();
     const n=document.getElementById('fQ');n.focus();n.setSelectionRange(pos,pos);};
+  const ot=document.getElementById('otish');
+  if(ot) ot.onclick=()=>{ const y=engYaqin(); if(y){ kursor=obj(y.sana); royxat(); } };
   app.querySelectorAll('[data-tahrir]').forEach(b=>b.onclick=()=>forma(D.tadbirlar.find(x=>x.id===Number(b.dataset.tahrir))));
   app.querySelectorAll('[data-ochir]').forEach(b=>b.onclick=()=>ochir(Number(b.dataset.ochir)));
   app.querySelectorAll('[data-hisobot]').forEach(b=>b.onclick=()=>hisobotForma(D.tadbirlar.find(x=>x.id===Number(b.dataset.hisobot))));
@@ -377,8 +391,16 @@ async function yukla(){
   D = await api('/api/tadbirlar');
   D.kategoriya.forEach((k,i)=>KAT_SINF[k]='k'+(i+1));
 }
+let ilkOchilish = true;
 async function boshla(){
-  try{ await yukla(); royxat(); }
+  try{ await yukla();
+    if (ilkOchilish && D.tadbirlar.length){
+      ilkOchilish = false;
+      const h=haftaBoshi(new Date());
+      const buHaftada = D.tadbirlar.some(e=>e.sana>=iso(h)&&e.sana<=iso(qosh(h,6)));
+      if (!buHaftada){ const y=engYaqin(); if (y) kursor=obj(y.sana); }
+    }
+    royxat(); }
   catch(e){ if(e.message!=='auth') app.innerHTML='<div class="card"><p class="err">'+esc(e.message)+'</p></div>'; }
 }
 boshla();
