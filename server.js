@@ -109,6 +109,12 @@ const ownerNames = () => { const m = new Map([[0, ADMIN.name]]); for (const r of
 // ustoz kirish tokenlari bazada saqlanadi — server qayta yonganda qayta parol so'ralmaydi (30 kun amal qiladi)
 db.exec('CREATE TABLE IF NOT EXISTS teacher_tokens(token TEXT PRIMARY KEY, created_at INTEGER)');
 try { db.exec('ALTER TABLE teacher_tokens ADD COLUMN teacher_id INTEGER DEFAULT 0'); } catch (e) { }
+// ---------- tadbirlar rejasi: maktab tadbirlari (sana, mas'ul, sinflar, holati) ----------
+db.exec(`CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, sana TEXT NOT NULL, vaqt TEXT DEFAULT '', nomi TEXT NOT NULL,
+  turi TEXT DEFAULT '', sinflar TEXT DEFAULT '', masul TEXT DEFAULT '', joy TEXT DEFAULT '', holat TEXT DEFAULT 'rejada',
+  izoh TEXT DEFAULT '', owner_id INTEGER DEFAULT 0, owner_name TEXT DEFAULT '', created_at INTEGER, updated_at INTEGER)`);
+db.exec('CREATE INDEX IF NOT EXISTS events_sana ON events(sana)');
+
 const TOKEN_TTL = 30 * 24 * 3600e3;
 db.prepare('DELETE FROM teacher_tokens WHERE created_at < ?').run(Date.now() - TOKEN_TTL);
 
@@ -803,6 +809,10 @@ function serveUpload(res, p) {
 }
 function serveStatic(res, p) {
   if (p === '/') p = '/index.html';
+  if (p === '/boshlash') p = '/boshlash.html'; // bo'lim tanlash sahifasi
+  if (p === '/test') p = '/index.html';        // o'quvchi: testga qo'shilish
+  if (p === '/natijalar') p = '/natija.html';  // natijalar (kirish kodi bilan)
+  if (p === '/tadbirlar') p = '/tadbirlar.html';
   if (p === '/teacher') p = '/teacher.html';
   const file = path.join(ROOT, 'public', path.normalize(p));
   if (!file.startsWith(path.join(ROOT, 'public') + path.sep)) return fail(res, 403, 'Taqiqlangan');
@@ -840,6 +850,8 @@ async function handle(req, res) {
   if (p.startsWith('/uploads/')) return serveUpload(res, p);
   if (p.startsWith('/music/')) return serveMusic(req, res, p);
   if (/^\/r\/[a-f0-9]{40}$/.test(p)) return serveStatic(res, '/teacher.html'); // ulashilgan hisobot
+  // bosh sahifa — bo'lim tanlash. Sessiya havolasi (/?code=...) va ustoz ko'rigi (/?preview=...) to'g'ridan-to'g'ri testga kiradi
+  if (p === '/' && !url.searchParams.has('code') && !url.searchParams.has('preview')) return serveStatic(res, '/boshlash.html');
   if (!p.startsWith('/api/')) return serveStatic(res, p);
 
   // --- o'quvchi ---
@@ -1013,6 +1025,50 @@ async function handle(req, res) {
   const T = currentTeacher(req);
   if (!T) return fail(res, 401, 'Avval tizimga kiring');
   if (p === '/api/natija' || p.startsWith('/api/natija/')) return NT.admin(req, res, p, m, T);
+
+  // ---------- tadbirlar rejasi ----------
+  // Ko'rish — kirgan har bir ustoz. Qo'shish — har bir ustoz. Tahrirlash/o'chirish — faqat egasi yoki administrator.
+  if (p === '/api/tadbirlar' || p.startsWith('/api/tadbirlar/')) {
+    const evId = Number((/^\/api\/tadbirlar\/(\d+)$/.exec(p) || [])[1] || 0);
+    const clean = b => ({
+      sana: String(b.sana || '').slice(0, 10),
+      vaqt: String(b.vaqt || '').slice(0, 5),
+      nomi: String(b.nomi || '').trim().replace(/\s+/g, ' ').slice(0, 150),
+      turi: String(b.turi || '').trim().slice(0, 40),
+      sinflar: String(b.sinflar || '').trim().slice(0, 60),
+      masul: String(b.masul || '').trim().slice(0, 80),
+      joy: String(b.joy || '').trim().slice(0, 80),
+      holat: ['rejada', 'otkazildi', 'bekor'].includes(b.holat) ? b.holat : 'rejada',
+      izoh: String(b.izoh || '').trim().slice(0, 2000)
+    });
+    const check = v => !/^\d{4}-\d{2}-\d{2}$/.test(v.sana) ? 'Sanani tanlang' : v.nomi.length < 3 ? 'Tadbir nomini yozing' : null;
+
+    if (!evId && m === 'GET') {
+      const rows = db.prepare('SELECT * FROM events ORDER BY sana, vaqt, id').all();
+      return send(res, 200, rows.map(r => ({ ...r, mine: T.role === 'admin' || r.owner_id === T.id })));
+    }
+    if (!evId && m === 'POST') {
+      const v = clean(await readBody(req)), err = check(v);
+      if (err) return fail(res, 400, err);
+      const r = db.prepare(`INSERT INTO events(sana,vaqt,nomi,turi,sinflar,masul,joy,holat,izoh,owner_id,owner_name,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(v.sana, v.vaqt, v.nomi, v.turi, v.sinflar, v.masul, v.joy, v.holat, v.izoh, T.id, T.name, Date.now(), Date.now());
+      return send(res, 200, { id: Number(r.lastInsertRowid) });
+    }
+    if (evId) {
+      const row = db.prepare('SELECT * FROM events WHERE id=?').get(evId);
+      if (!row) return fail(res, 404, 'Tadbir topilmadi');
+      if (T.role !== 'admin' && (row.owner_id || 0) !== T.id) return fail(res, 403, "Bu tadbirni faqat qo'shgan ustoz yoki administrator o'zgartiradi");
+      if (m === 'DELETE') { db.prepare('DELETE FROM events WHERE id=?').run(evId); return send(res, 200, { ok: true }); }
+      if (m === 'POST' || m === 'PUT') {
+        const v = clean(await readBody(req)), err = check(v);
+        if (err) return fail(res, 400, err);
+        db.prepare('UPDATE events SET sana=?,vaqt=?,nomi=?,turi=?,sinflar=?,masul=?,joy=?,holat=?,izoh=?,updated_at=? WHERE id=?')
+          .run(v.sana, v.vaqt, v.nomi, v.turi, v.sinflar, v.masul, v.joy, v.holat, v.izoh, Date.now(), evId);
+        return send(res, 200, { ok: true });
+      }
+    }
+    return fail(res, 404, 'Topilmadi');
+  }
   if (p.startsWith('/api/backup/')) { // administrator: zaxira kalitini yaratish yoki bazani hozir yuklab olish
     if (T.role !== 'admin') return fail(res, 403, 'Faqat administrator uchun');
     if (p === '/api/backup/key' && m === 'POST') { // yangi kalit (eskisi bekor bo'ladi); kalit faqat bir marta ko'rsatiladi

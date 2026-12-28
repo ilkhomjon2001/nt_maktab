@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="uz" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Najot Taʼlim maktabi · Interaktiv platforma</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/najot-icon-180.png">
+<meta name="theme-color" content="#8c1d40">
+<meta name="application-name" content="Najot Taʼlim · Platforma">
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>try{var t=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+  .hero{background:var(--pri);color:#fff;padding:44px 20px 92px;text-align:center}
+  .hero img{height:44px;width:auto;display:block;margin:0 auto 18px}
+  html[data-theme=dark] .hero img{background:#f8f6f0;border-radius:10px;padding:4px 10px;box-sizing:content-box}
+  .hero h1{color:#fff;font-size:30px;margin:10px 0 8px;letter-spacing:-.01em}
+  .hero p{color:rgba(255,255,255,.78);margin:0;font-size:15px}
+  .picker{max-width:1040px;margin:-64px auto 0;padding:0 20px 28px;
+          display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:stretch}
+  .pick{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:18px;
+        padding:24px 22px;text-decoration:none;color:var(--ink);
+        box-shadow:0 18px 50px rgba(60,10,25,.14),0 2px 6px rgba(60,10,25,.06);
+        transition:transform .14s ease,box-shadow .14s ease,border-color .14s ease}
+  .pick:hover,.pick:focus-visible{transform:translateY(-4px);border-color:var(--pri);
+        box-shadow:0 24px 60px rgba(60,10,25,.2),0 3px 8px rgba(60,10,25,.08)}
+  .pick:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+  .pick .ico{width:52px;height:52px;border-radius:14px;background:var(--pri-soft);color:var(--pri);
+             display:grid;place-items:center;font-size:26px;margin-bottom:14px}
+  .pick h2{margin:0 0 6px;font-size:20px}
+  .pick .desc{color:var(--mute);font-size:14px;margin:0 0 16px;flex:1}
+  .pick .go{color:var(--pri);font-weight:700;font-size:14px}
+  .foot{text-align:center;color:var(--mute);font-size:13px;padding:6px 20px 34px}
+  @media(max-width:560px){.hero{padding:34px 16px 80px}.hero h1{font-size:24px}.picker{margin-top:-58px;gap:13px}}
+</style>
+</head>
+<body>
+<div class="hero">
+  <img src="/najot-logo.png" alt="Najot Taʼlim maktabi">
+  <h1>Interaktiv platforma</h1>
+  <p>Kerakli boʻlimni tanlang</p>
+</div>
+
+<main class="picker">
+  <a class="pick" href="/test">
+    <div class="ico" aria-hidden="true">✏️</div>
+    <h2>Test olish</h2>
+    <p class="desc">Oʻquvchi ustoz ekranidagi kodni kiritib testga qoʻshiladi. Dars va imtihon shu yerda oʻtkaziladi.</p>
+    <span class="go">Testga qoʻshilish →</span>
+  </a>
+
+  <a class="pick" href="/natijalar">
+    <div class="ico" aria-hidden="true">📊</div>
+    <h2>Natijalar</h2>
+    <p class="desc">Chorak natijalari va oʻzlashtirish koʻrsatkichlari. Ochish uchun maktab bergan kirish kodi kerak.</p>
+    <span class="go">Natijalarni koʻrish →</span>
+  </a>
+
+  <a class="pick" href="/tadbirlar">
+    <div class="ico" aria-hidden="true">📅</div>
+    <h2>Tadbirlar rejasi</h2>
+    <p class="desc">Maktab tadbirlari: sana, masʼul, sinflar va holati. Ustozlar oʻz logini bilan kiradi.</p>
+    <span class="go">Rejani ochish →</span>
+  </a>
+</main>
+
+<div class="foot">
+  Ustoz paneli: <a href="/teacher">/teacher</a> · Najot Taʼlim maktabi
+</div>
+
+<script src="/common.js"></script>
+</body>
+</html>
