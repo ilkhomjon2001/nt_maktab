@@ -73,6 +73,39 @@
   .form2 .full{grid-column:1/-1}
   input[type=date],input[type=time],input[type=number]{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
   html[data-theme=dark] input[type=date],html[data-theme=dark] input[type=time]{background:#232835;border-color:var(--line)}
+  /* --- Excel uslubidagi jadval: qatorlar — sinflar, ustunlar — haftalar --- */
+  .jadval{overflow:auto;max-height:72vh;border:1px solid var(--line);border-radius:13px;background:var(--card)}
+  .jadval table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}
+  .jadval th,.jadval td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);vertical-align:top;padding:6px}
+  .jadval thead th{position:sticky;top:0;z-index:3;background:var(--bg);font-size:12.5px;white-space:nowrap;text-align:center;padding:9px 8px}
+  .jadval thead th small{display:block;color:var(--mute);font-weight:500;font-size:11.5px}
+  .jadval tbody th{position:sticky;left:0;z-index:2;background:var(--card);min-width:86px;max-width:86px;
+                   font-size:13px;text-align:left;color:var(--ink);font-weight:700}
+  .jadval thead th:first-child{left:0;z-index:4;background:var(--bg);min-width:86px;max-width:86px;text-align:left}
+  .jadval td{min-width:174px;max-width:174px}
+  .jadval tbody tr:last-child th,.jadval tbody tr:last-child td{border-bottom:0}
+  .chip{display:block;width:100%;text-align:left;border:0;border-left:3px solid var(--kr);background:var(--kf);
+        color:var(--ink);border-radius:6px;padding:5px 7px;margin-bottom:4px;font:inherit;font-size:12.5px;
+        line-height:1.3;cursor:pointer}
+  .chip:last-child{margin-bottom:0}
+  .chip:hover{filter:brightness(.95)}
+  .chip:focus-visible{outline:2px solid var(--pri);outline-offset:1px}
+  .chip.otkazildi{opacity:.7} .chip.bekor{opacity:.45;text-decoration:line-through}
+  .chip .nk{display:block;font-size:11px;color:var(--kr);font-weight:700}
+  .chip .mt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .chip .bel{float:right;font-size:11px;opacity:.8}
+
+  /* --- tafsilot oynasi --- */
+  .modal.tafsil{max-width:620px;max-height:88vh;overflow-y:auto}
+  .modal.tafsil h3{margin:0 0 4px;font-size:20px;padding-right:30px}
+  .modal.tafsil .yop{position:absolute;top:12px;right:14px;border:0;background:transparent;font-size:22px;cursor:pointer;color:var(--mute);line-height:1;padding:2px 6px}
+  .modal.tafsil .jadvalcha{margin:14px 0}
+  .modal.tafsil .jadvalcha div{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .modal.tafsil .jadvalcha div:last-child{border-bottom:0}
+  .modal.tafsil .jadvalcha b{min-width:110px;color:var(--mute);font-weight:600}
+  .modal.tafsil .tav{background:var(--bg);border-radius:10px;padding:11px 13px;font-size:14px;margin-bottom:12px;white-space:pre-wrap}
+  .ev{cursor:pointer}
+  .ev .ops button{cursor:pointer}
   .empty{color:var(--mute);text-align:center;padding:40px 10px}
   @media(max-width:640px){
     .ev{grid-template-columns:4px 60px 1fr;gap:0 10px}
@@ -202,7 +235,7 @@ function evHtml(e){
   if (!e.hisobot && e.holat!=='bekor' && e.sana<=bugun()) ops.push('<button class="pri" data-hisobot="'+e.id+'">Hisobot</button>');
   if (e.tahrir) ops.push('<button data-tahrir="'+e.id+'">Tahrir</button>');
   if (e.ochir) ops.push('<button class="danger" data-ochir="'+e.id+'">Oʻchirish</button>');
-  return '<div class="ev '+ks+' '+esc(e.holat)+(kechikkan(e)?' kechikkan':'')+'">'
+  return '<div class="ev '+ks+' '+esc(e.holat)+(kechikkan(e)?' kechikkan':'')+'" data-id="'+e.id+'">'
     + '<div class="chiziq"></div>'
     + '<div class="kun"><b>'+d.getDate()+'</b><span>'+OYQ[d.getMonth()]+'</span><i>'+KUN[d.getDay()]+'</i></div>'
     + '<div class="ich"><h3>'+esc(e.nomi)+'</h3><div class="meta">'+meta.join('<span>·</span>')+'</div>'
@@ -235,6 +268,96 @@ function guruhlab(list){
   return out;
 }
 
+// ---------- Excel uslubidagi jadval (oy va chorak uchun) ----------
+const sinfRaqam = x => { const m=/(\d+)/.exec(x); return m?Number(m[1]):99; };
+const sinfTartib = (a,b) => sinfRaqam(a)-sinfRaqam(b) || a.localeCompare(b);
+const sinflarOf = e => { const v=String(e.sinflar||'').split(',').map(x=>x.trim()).filter(Boolean); return v.length?v:['Umumiy']; };
+
+function haftalarOf(list){
+  const m=new Map();
+  for (const e of list){
+    const k = e.hafta || iso(haftaBoshi(obj(e.sana)));
+    if (!m.has(k)) m.set(k,{k, label:e.hafta||'', sana:e.sana});
+    else if (e.sana < m.get(k).sana) m.get(k).sana = e.sana;
+  }
+  return [...m.values()].sort((a,b)=> a.sana<b.sana?-1:a.sana>b.sana?1:0);
+}
+const haftaKaliti = e => e.hafta || iso(haftaBoshi(obj(e.sana)));
+
+function chipHtml(e){
+  const ks = KAT_SINF[e.turi]||'k0';
+  const bel = e.holat==='otkazildi' ? '✓' : (kechikkan(e) ? '!' : '');
+  return '<button class="chip '+ks+' '+esc(e.holat)+'" data-ev="'+e.id+'" title="'+esc(e.nomi)+'">'
+    + (bel?'<span class="bel">'+bel+'</span>':'')
+    + '<span class="nk">'+esc(e.tur==='turizm'?'Tashrif':(e.turi||'Tadbir'))+'</span>'
+    + '<span class="mt">'+esc(e.nomi)+'</span></button>';
+}
+
+function jadvalHtml(list){
+  if (!list.length) return guruhlab(list);
+  const haft = haftalarOf(list);
+  const sinflar = [...new Set([].concat.apply([], list.map(sinflarOf)))].sort(sinfTartib);
+  let th = '<tr><th>Sinf</th>';
+  for (const h of haft){
+    const d = obj(h.sana), b = qosh(d,6);
+    th += '<th>'+esc(h.label || (d.getDate()+'-'+OYQ[d.getMonth()].toLowerCase()))
+       +  '<small>'+d.getDate()+'-'+OYQ[d.getMonth()].toLowerCase()+' – '+b.getDate()+'-'+OYQ[b.getMonth()].toLowerCase()+'</small></th>';
+  }
+  th += '</tr>';
+  let tb = '';
+  for (const sf of sinflar){
+    tb += '<tr><th>'+esc(sf)+'</th>';
+    for (const h of haft){
+      const hujayra = list.filter(e => haftaKaliti(e)===h.k && sinflarOf(e).indexOf(sf)>=0);
+      tb += '<td>'+hujayra.map(chipHtml).join('')+'</td>';
+    }
+    tb += '</tr>';
+  }
+  return '<div class="jadval"><table><thead>'+th+'</thead><tbody>'+tb+'</tbody></table></div>';
+}
+
+// ---------- tadbir tafsiloti ----------
+function ochModal(id){
+  const e = D.tadbirlar.find(x=>x.id===id); if (!e) return;
+  const qator = (nom,qiy) => qiy ? '<div><b>'+nom+'</b><span>'+qiy+'</span></div>' : '';
+  const ov = document.createElement('div'); ov.className='modal-ov';
+  ov.innerHTML = '<div class="card modal tafsil" role="dialog" aria-modal="true" style="position:relative">'
+    + '<button class="yop" id="yopish" aria-label="Yopish">×</button>'
+    + '<h3>'+esc(e.nomi)+'</h3>'
+    + '<p class="mute" style="margin:0">'+esc(sanaMatn(e.sana))+(e.vaqt?' · '+esc(e.vaqt):'')+'</p>'
+    + (e.izoh?'<div class="tav" style="margin-top:12px">'+esc(e.izoh)+'</div>':'')
+    + '<div class="jadvalcha">'
+    + qator('Yoʻnalish', e.turi?'<span class="kat '+(KAT_SINF[e.turi]||'k0')+'">'+esc(e.turi)+'</span>':'')
+    + qator('Turi', e.tur==='turizm'?'Tashrif (turizm)':'Tadbir')
+    + qator('Sinflar', esc(e.sinflar||'—'))
+    + qator('Chorak', esc([e.chorak,e.hafta].filter(Boolean).join(' · ')))
+    + qator('Masʼul', esc(e.masul||'—'))
+    + qator('Joyi', esc(e.joy||'—'))
+    + qator('Holati', HOLAT[e.holat] + (kechikkan(e)?' <span class="tag warn">Hisobot kutilmoqda</span>':''))
+    + qator('Qoʻshgan', esc(e.owner_name||'—'))
+    + '</div>'
+    + (e.hisobot?'<div class="hrep"><b>Hisobot</b>'+(e.qatnashdi?' · '+e.qatnashdi+' ishtirokchi':'')
+        +(e.hisobot_by?' · '+esc(e.hisobot_by):'')+'<br>'+esc(e.hisobot)+'</div>':'')
+    + '<div class="row" style="margin-top:14px">'
+    + (!e.hisobot && e.holat!=='bekor' && e.sana<=bugun() ? '<button class="pri" data-m="hisobot">Hisobot yozish</button>' : '')
+    + (e.tahrir ? '<button data-m="tahrir">Tahrirlash</button>' : '')
+    + (e.ochir ? '<button class="danger" data-m="ochir">Oʻchirish</button>' : '')
+    + '<div class="grow"></div><button data-m="yop">Yopish</button></div>'
+    + '</div>';
+  document.body.appendChild(ov);
+  const yop = () => { ov.remove(); document.removeEventListener('keydown', esckey); };
+  const esckey = ev => { if (ev.key==='Escape') yop(); };
+  document.addEventListener('keydown', esckey);
+  ov.onclick = ev => { if (ev.target===ov) yop(); };
+  ov.querySelector('#yopish').onclick = yop;
+  ov.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+    const a=b.dataset.m; yop();
+    if (a==='hisobot') hisobotForma(e);
+    else if (a==='tahrir') forma(e);
+    else if (a==='ochir') ochir(e.id);
+  });
+}
+
 function royxat(){
   ekran='royxat';
   document.body.classList.remove('auth');
@@ -261,16 +384,16 @@ function royxat(){
   </div>
 
   ${hk.length?`<div class="panel kut"><h3>⚠ Hisobot yozilmagan tadbirlar</h3>
-    ${hk.slice(0,6).map(e=>`<div class="qator"><span class="kun">${sanaMatn(e.sana)}</span>
+    ${hk.slice(0,4).map(e=>`<div class="qator"><span class="kun">${sanaMatn(e.sana)}</span>
       <span class="grow">${esc(e.nomi)}</span>
       <button class="pri" data-hisobot="${e.id}">Hisobot yozish</button></div>`).join('')}
-    ${hk.length>6?`<div class="qator mute">va yana ${hk.length-6} ta</div>`:''}</div>`:''}
+    ${hk.length>4?`<div class="qator mute">va yana ${hk.length-4} ta — «Hammasi» koʻrinishida koʻrasiz</div>`:''}</div>`:''}
 
   ${yq.length?`<div class="panel"><h3>📌 Yaqin 7 kunda oʻtkaziladi</h3>
-    ${yq.slice(0,6).map(e=>`<div class="qator"><span class="kun">${sanaMatn(e.sana)}</span>
+    ${yq.slice(0,4).map(e=>`<div class="qator"><span class="kun">${sanaMatn(e.sana)}</span>
       <span class="grow">${esc(e.nomi)}</span>
       <span class="mute">${esc(e.sinflar||'')}</span></div>`).join('')}
-    ${yq.length>6?`<div class="qator mute">va yana ${yq.length-6} ta</div>`:''}</div>`:''}
+    ${yq.length>4?`<div class="qator mute">va yana ${yq.length-4} ta</div>`:''}</div>`:''}
 
   <div class="toolbar">
     <div class="vid">
@@ -286,7 +409,7 @@ function royxat(){
     <div class="grow"></div><span class="mute">${list.length} ta koʻrsatilmoqda</span>
   </div>
 
-  ${guruhlab(list)}`;
+  ${(vid==='oy'||vid==='chorak') ? jadvalHtml(list) : guruhlab(list)}`;
 
   document.getElementById('chiq').onclick = async()=>{ await api('/api/logout',{}).catch(()=>{}); showLogin(); };
   document.getElementById('yangi').onclick = ()=>forma(null);
@@ -303,6 +426,11 @@ function royxat(){
     const n=document.getElementById('fQ');n.focus();n.setSelectionRange(pos,pos);};
   const ot=document.getElementById('otish');
   if(ot) ot.onclick=()=>{ const y=engYaqin(); if(y){ kursor=obj(y.sana); royxat(); } };
+  app.querySelectorAll('[data-ev]').forEach(b=>b.onclick=()=>ochModal(Number(b.dataset.ev)));
+  app.querySelectorAll('.ev').forEach(el=>el.onclick=ev=>{
+    if (ev.target.closest('button')) return; // tugmalar o'z ishini qiladi
+    const id=el.getAttribute('data-id'); if(id) ochModal(Number(id));
+  });
   app.querySelectorAll('[data-tahrir]').forEach(b=>b.onclick=()=>forma(D.tadbirlar.find(x=>x.id===Number(b.dataset.tahrir))));
   app.querySelectorAll('[data-ochir]').forEach(b=>b.onclick=()=>ochir(Number(b.dataset.ochir)));
   app.querySelectorAll('[data-hisobot]').forEach(b=>b.onclick=()=>hisobotForma(D.tadbirlar.find(x=>x.id===Number(b.dataset.hisobot))));
