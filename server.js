@@ -114,6 +114,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, sana TEXT NOT
   turi TEXT DEFAULT '', sinflar TEXT DEFAULT '', masul TEXT DEFAULT '', joy TEXT DEFAULT '', holat TEXT DEFAULT 'rejada',
   izoh TEXT DEFAULT '', owner_id INTEGER DEFAULT 0, owner_name TEXT DEFAULT '', created_at INTEGER, updated_at INTEGER)`);
 db.exec('CREATE INDEX IF NOT EXISTS events_sana ON events(sana)');
+// qo'shimcha ustunlar: chorak rejasi, kategoriya va o'tkazilgandan keyingi hisobot
+for (const col of ['chorak TEXT', 'oy TEXT', 'hafta TEXT', "tur TEXT DEFAULT 'tadbir'",
+  'hisobot TEXT', 'hisobot_at INTEGER', 'hisobot_by TEXT', 'qatnashdi INTEGER'])
+  try { db.exec('ALTER TABLE events ADD COLUMN ' + col); } catch (e) { }
 
 const TOKEN_TTL = 30 * 24 * 3600e3;
 db.prepare('DELETE FROM teacher_tokens WHERE created_at < ?').run(Date.now() - TOKEN_TTL);
@@ -1028,43 +1032,94 @@ async function handle(req, res) {
   if (p === '/api/natija' || p.startsWith('/api/natija/')) return NT.admin(req, res, p, m, T);
 
   // ---------- tadbirlar rejasi ----------
-  // Ko'rish — kirgan har bir ustoz. Qo'shish — har bir ustoz. Tahrirlash/o'chirish — faqat egasi yoki administrator.
+  // Ko'rish va qo'shish — kirgan har bir ustoz (admin). Hisobot — har kim o'zi o'tkazgan tadbirga.
+  // Tahrirlash — qo'shgan ustoz yoki superadmin. O'chirish va chorak rejasini yuklash — faqat superadmin.
   if (p === '/api/tadbirlar' || p.startsWith('/api/tadbirlar/')) {
-    const evId = Number((/^\/api\/tadbirlar\/(\d+)$/.exec(p) || [])[1] || 0);
+    const SUPER = T.role === 'admin'; // superadmin: config.json paroli bilan kiradigan Administrator
+    const mt = /^\/api\/tadbirlar\/(\d+)(\/hisobot)?$/.exec(p);
+    const evId = mt ? Number(mt[1]) : 0, hisobotYoli = !!(mt && mt[2]);
+    const KATEGORIYA = ['Bayram va umummaktab kunlari', 'Kitob, fan va bilim', "IT va sun'iy intellekt",
+      'Robototexnika', 'Tarbiya, sport va jamoa', 'Madaniy tashrif', 'Ishlab chiqarish tashrifi'];
     const clean = b => ({
       sana: String(b.sana || '').slice(0, 10),
       vaqt: String(b.vaqt || '').slice(0, 5),
-      nomi: String(b.nomi || '').trim().replace(/\s+/g, ' ').slice(0, 150),
-      turi: String(b.turi || '').trim().slice(0, 40),
-      sinflar: String(b.sinflar || '').trim().slice(0, 60),
+      nomi: String(b.nomi || '').trim().replace(/\s+/g, ' ').slice(0, 200),
+      turi: KATEGORIYA.includes(b.turi) ? b.turi : '',
+      tur: b.tur === 'turizm' ? 'turizm' : 'tadbir',
+      chorak: String(b.chorak || '').slice(0, 20),
+      oy: String(b.oy || '').slice(0, 20),
+      hafta: String(b.hafta || '').slice(0, 40),
+      sinflar: String(b.sinflar || '').trim().slice(0, 120),
       masul: String(b.masul || '').trim().slice(0, 80),
       joy: String(b.joy || '').trim().slice(0, 80),
       holat: ['rejada', 'otkazildi', 'bekor'].includes(b.holat) ? b.holat : 'rejada',
       izoh: String(b.izoh || '').trim().slice(0, 2000)
     });
     const check = v => !/^\d{4}-\d{2}-\d{2}$/.test(v.sana) ? 'Sanani tanlang' : v.nomi.length < 3 ? 'Tadbir nomini yozing' : null;
+    const KOL = 'sana,vaqt,nomi,turi,tur,chorak,oy,hafta,sinflar,masul,joy,holat,izoh';
+    const QIY = v => [v.sana, v.vaqt, v.nomi, v.turi, v.tur, v.chorak, v.oy, v.hafta, v.sinflar, v.masul, v.joy, v.holat, v.izoh];
+
+    // --- chorak rejasini fayldan yuklash (faqat superadmin, takrorlanmaydi) ---
+    if (p === '/api/tadbirlar/import' && m === 'POST') {
+      if (!SUPER) return fail(res, 403, 'Reja yuklashni faqat superadmin bajaradi');
+      let reja;
+      try { reja = JSON.parse(fs.readFileSync(path.join(ROOT, 'data-seed', 'tadbirlar-3-chorak.json'), 'utf8')); }
+      catch (e) { return fail(res, 404, 'Reja fayli topilmadi (data-seed/tadbirlar-3-chorak.json)'); }
+      const bor = db.prepare('SELECT sana,nomi FROM events').all().map(r => r.sana + '|' + r.nomi);
+      const set = new Set(bor);
+      let n = 0, o = 0;
+      const ins = db.prepare(`INSERT INTO events(${KOL},owner_id,owner_name,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+      for (const r of Array.isArray(reja) ? reja : []) {
+        const v = clean({ ...r, turi: r.kategoriya, masul: '', joy: '', holat: 'rejada' });
+        if (check(v)) { o++; continue; }
+        if (set.has(v.sana + '|' + v.nomi)) { o++; continue; }
+        set.add(v.sana + '|' + v.nomi);
+        ins.run(...QIY(v), T.id, T.name, Date.now(), Date.now()); n++;
+      }
+      return send(res, 200, { qoshildi: n, otkazildi: o });
+    }
 
     if (!evId && m === 'GET') {
       const rows = db.prepare('SELECT * FROM events ORDER BY sana, vaqt, id').all();
-      return send(res, 200, rows.map(r => ({ ...r, mine: T.role === 'admin' || r.owner_id === T.id })));
+      return send(res, 200, {
+        men: { id: T.id, nom: T.name, super: SUPER },
+        kategoriya: KATEGORIYA,
+        tadbirlar: rows.map(r => ({ ...r, tahrir: SUPER || (r.owner_id || 0) === T.id, ochir: SUPER }))
+      });
     }
     if (!evId && m === 'POST') {
       const v = clean(await readBody(req)), err = check(v);
       if (err) return fail(res, 400, err);
-      const r = db.prepare(`INSERT INTO events(sana,vaqt,nomi,turi,sinflar,masul,joy,holat,izoh,owner_id,owner_name,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(v.sana, v.vaqt, v.nomi, v.turi, v.sinflar, v.masul, v.joy, v.holat, v.izoh, T.id, T.name, Date.now(), Date.now());
+      const r = db.prepare(`INSERT INTO events(${KOL},owner_id,owner_name,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(...QIY(v), T.id, T.name, Date.now(), Date.now());
       return send(res, 200, { id: Number(r.lastInsertRowid) });
     }
     if (evId) {
       const row = db.prepare('SELECT * FROM events WHERE id=?').get(evId);
       if (!row) return fail(res, 404, 'Tadbir topilmadi');
-      if (T.role !== 'admin' && (row.owner_id || 0) !== T.id) return fail(res, 403, "Bu tadbirni faqat qo'shgan ustoz yoki administrator o'zgartiradi");
-      if (m === 'DELETE') { db.prepare('DELETE FROM events WHERE id=?').run(evId); return send(res, 200, { ok: true }); }
+
+      // hisobot: o'tkazilgandan keyin yoziladi, kirgan har bir ustoz yoza oladi
+      if (hisobotYoli && m === 'POST') {
+        const b = await readBody(req);
+        const matn = String(b.hisobot || '').trim().slice(0, 5000);
+        if (matn.length < 10) return fail(res, 400, 'Hisobotni to\'liqroq yozing (kamida 10 belgi)');
+        const qatnashdi = Math.max(0, Math.min(100000, parseInt(b.qatnashdi) || 0));
+        db.prepare("UPDATE events SET hisobot=?, qatnashdi=?, hisobot_at=?, hisobot_by=?, holat='otkazildi', updated_at=? WHERE id=?")
+          .run(matn, qatnashdi, Date.now(), T.name, Date.now(), evId);
+        return send(res, 200, { ok: true });
+      }
+      if (m === 'DELETE') {
+        if (!SUPER) return fail(res, 403, "O'chirishni faqat superadmin bajaradi");
+        db.prepare('DELETE FROM events WHERE id=?').run(evId);
+        return send(res, 200, { ok: true });
+      }
       if (m === 'POST' || m === 'PUT') {
+        if (!SUPER && (row.owner_id || 0) !== T.id) return fail(res, 403, "Bu tadbirni faqat qo'shgan ustoz yoki superadmin o'zgartiradi");
         const v = clean(await readBody(req)), err = check(v);
         if (err) return fail(res, 400, err);
-        db.prepare('UPDATE events SET sana=?,vaqt=?,nomi=?,turi=?,sinflar=?,masul=?,joy=?,holat=?,izoh=?,updated_at=? WHERE id=?')
-          .run(v.sana, v.vaqt, v.nomi, v.turi, v.sinflar, v.masul, v.joy, v.holat, v.izoh, Date.now(), evId);
+        db.prepare(`UPDATE events SET sana=?,vaqt=?,nomi=?,turi=?,tur=?,chorak=?,oy=?,hafta=?,sinflar=?,masul=?,joy=?,holat=?,izoh=?,updated_at=? WHERE id=?`)
+          .run(...QIY(v), Date.now(), evId);
         return send(res, 200, { ok: true });
       }
     }
