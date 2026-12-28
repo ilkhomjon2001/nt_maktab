@@ -19,7 +19,7 @@
   .hero h1{color:#fff;font-size:30px;margin:10px 0 8px;letter-spacing:-.01em}
   .hero p{color:rgba(255,255,255,.78);margin:0;font-size:15px}
   .picker{max-width:1040px;margin:-64px auto 0;padding:0 20px 28px;
-          display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:stretch}
+          display:grid;grid-template-columns:repeat(auto-fit,minmax(218px,1fr));gap:15px;align-items:stretch}
   .pick{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:18px;
         padding:24px 22px;text-decoration:none;color:var(--ink);
         box-shadow:0 18px 50px rgba(60,10,25,.14),0 2px 6px rgba(60,10,25,.06);
@@ -46,9 +46,23 @@
 <main class="picker">
   <a class="pick" href="/test">
     <div class="ico" aria-hidden="true">✏️</div>
-    <h2>Test olish</h2>
-    <p class="desc">Oʻquvchi ustoz ekranidagi kodni kiritib testga qoʻshiladi. Dars va imtihon shu yerda oʻtkaziladi.</p>
+    <h2>Imtihonlar</h2>
+    <p class="desc">Interaktiv test platformasi. Oʻquvchi ustoz ekranidagi kodni kiritib qoʻshiladi — dars ham, imtihon ham shu yerda oʻtkaziladi.</p>
     <span class="go">Testga qoʻshilish →</span>
+  </a>
+
+  <a class="pick" href="/tadbirlar">
+    <div class="ico" aria-hidden="true">📅</div>
+    <h2>Tadbirlar</h2>
+    <p class="desc">Maktab tadbirlari rejasi.</p>
+    <span class="go">Ochish →</span>
+  </a>
+
+  <a class="pick" href="/marketplace">
+    <div class="ico" aria-hidden="true">🛍️</div>
+    <h2>Marketplace</h2>
+    <p class="desc">Oʻquvchilar uchun doʻkon.</p>
+    <span class="go">Ochish →</span>
   </a>
 
   <a class="pick" href="/natijalar">
@@ -56,13 +70,6 @@
     <h2>Natijalar</h2>
     <p class="desc">Chorak natijalari va oʻzlashtirish koʻrsatkichlari. Ochish uchun maktab bergan kirish kodi kerak.</p>
     <span class="go">Natijalarni koʻrish →</span>
-  </a>
-
-  <a class="pick" href="/tadbirlar">
-    <div class="ico" aria-hidden="true">📅</div>
-    <h2>Tadbirlar rejasi</h2>
-    <p class="desc">Maktab tadbirlari: sana, masʼul, sinflar va holati. Ustozlar oʻz logini bilan kiradi.</p>
-    <span class="go">Rejani ochish →</span>
   </a>
 </main>
 

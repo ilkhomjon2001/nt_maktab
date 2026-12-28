@@ -813,6 +813,7 @@ function serveStatic(res, p) {
   if (p === '/test') p = '/index.html';        // o'quvchi: testga qo'shilish
   if (p === '/natijalar') p = '/natija.html';  // natijalar (kirish kodi bilan)
   if (p === '/tadbirlar') p = '/tadbirlar.html';
+  if (p === '/marketplace') p = '/marketplace.html';
   if (p === '/teacher') p = '/teacher.html';
   const file = path.join(ROOT, 'public', path.normalize(p));
   if (!file.startsWith(path.join(ROOT, 'public') + path.sep)) return fail(res, 403, 'Taqiqlangan');
