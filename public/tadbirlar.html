@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tadbirlar · Najot Taʼlim maktabi</title>
+<title>Tadbirlar rejasi · Najot Taʼlim maktabi</title>
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="apple-touch-icon" href="/najot-icon-180.png">
 <meta name="theme-color" content="#8c1d40">
@@ -12,23 +12,189 @@
 <link rel="stylesheet" href="/style.css">
 <script>try{var t=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-  .soon{max-width:560px;margin:14vh auto 0;text-align:center}
-  .soon .ico{width:68px;height:68px;border-radius:18px;background:var(--pri-soft);color:var(--pri);
-             display:grid;place-items:center;font-size:34px;margin:0 auto 18px}
-  .soon h1{margin:0 0 8px}
-  .soon p{color:var(--mute);margin:0 0 22px}
-  .soon a{color:var(--pri);font-weight:700;text-decoration:none}
-  .soon a:hover{text-decoration:underline}
+  .ev{display:grid;grid-template-columns:86px 1fr auto;gap:14px;align-items:start;
+      padding:14px 0;border-bottom:1px solid var(--line)}
+  .ev:last-child{border-bottom:0}
+  .ev .kun{text-align:center;background:var(--pri-soft);border-radius:12px;padding:8px 4px;color:var(--pri)}
+  .ev .kun b{display:block;font-size:22px;line-height:1.1}
+  .ev .kun span{font-size:12px;font-weight:600}
+  .ev .kun i{display:block;font-size:12px;font-style:normal;color:var(--mute);margin-top:2px}
+  .ev h3{margin:0 0 4px;font-size:17px}
+  .ev .meta{color:var(--mute);font-size:13px}
+  .ev .meta b{color:var(--ink);font-weight:600}
+  .ev .izoh{font-size:14px;margin-top:6px;white-space:pre-wrap}
+  .ev .ops{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .ev.otkazildi .kun{background:var(--ok-soft);color:var(--ok)}
+  .ev.bekor{opacity:.6}
+  .ev.bekor .kun{background:var(--bad-soft);color:var(--bad)}
+  .ev.bekor h3{text-decoration:line-through}
+  .oy{margin:20px 0 2px;font-size:15px;color:var(--pri);font-weight:700;letter-spacing:.02em}
+  .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  .toolbar select,.toolbar input[type=search]{width:auto;min-width:140px}
+  .form2{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 14px}
+  .form2 .full{grid-column:1/-1}
+  .bosh{color:var(--mute);text-decoration:none;font-size:14px}
+  .bosh:hover{color:var(--pri)}
+  .empty{color:var(--mute);text-align:center;padding:34px 10px}
+  input[type=date],input[type=time]{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+  html[data-theme=dark] input[type=date],html[data-theme=dark] input[type=time]{background:#232835;color:var(--ink);border-color:var(--line)}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="soon">
-    <div class="ico" aria-hidden="true">📅</div>
-    <h1>Tadbirlar</h1>
-    <p>Bu boʻlim tayyorlanmoqda.</p>
-  </div>
-</div>
+<div class="wrap" id="app"></div>
 <script src="/common.js"></script>
+<script>
+const app = document.getElementById('app');
+const OYLAR = ['Yanvar','Fevral','Mart','Aprel','May','Iyun','Iyul','Avgust','Sentabr','Oktabr','Noyabr','Dekabr'];
+const KUNLAR = ['Yak','Dush','Sesh','Chor','Pay','Jum','Shan'];
+const TURLAR = ['IT', 'Robototexnika', 'AI', 'Fan olimpiadasi', 'Sport', 'Madaniy', 'Boshqa'];
+const HOLAT = { rejada: 'Rejada', otkazildi: 'Oʻtkazildi', bekor: 'Bekor qilindi' };
+let me = null, hammasi = [], filtr = { holat: '', turi: '', q: '' }, tahrir = null;
+
+async function api(url, body, method) {
+  const r = await fetch(url, { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { showLogin(); throw new Error('auth'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Xatolik yuz berdi');
+  return j;
+}
+
+// ---------- kirish ----------
+function showLogin(msg) {
+  document.body.classList.add('auth');
+  app.innerHTML = `<div class="auth">
+    <div class="auth-head"><div class="auth-kicker">NAJOT TAʼLIM MAKTABI</div><h1>Tadbirlar rejasi</h1><p>Ustozlar uchun</p></div>
+    <div class="card auth-card"><img class="auth-logo" src="/najot-logo.png" alt="Najot Taʼlim maktabi">
+      <h2>Kirish</h2><p class="lead">Ustoz paneli login va paroli bilan</p><div class="auth-rule"></div>
+      <label for="lg">Login</label><input type="text" id="lg" autocomplete="username" placeholder="masalan: aliyev">
+      <label for="pw">Parol</label><input type="password" id="pw" autocomplete="current-password">
+      <div class="err" id="err">${esc(msg || '')}</div><button class="pri big" id="kir">Kirish</button></div>
+    <p class="auth-foot">Najot Taʼlim maktabi</p></div>`;
+  const kir = async () => {
+    try { await api('/api/login', { login: document.getElementById('lg').value, password: document.getElementById('pw').value }); boshla(); }
+    catch (e) { if (e.message !== 'auth') document.getElementById('err').textContent = e.message; }
+  };
+  document.getElementById('kir').onclick = kir;
+  for (const id of ['lg', 'pw']) document.getElementById(id).onkeydown = e => { if (e.key === 'Enter') kir(); };
+  document.getElementById('lg').focus();
+}
+
+// ---------- roʻyxat ----------
+const sanaObj = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); };
+const bugun = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+function kerakli() {
+  const q = filtr.q.trim().toLowerCase();
+  return hammasi.filter(e =>
+    (!filtr.holat || e.holat === filtr.holat) &&
+    (!filtr.turi || e.turi === filtr.turi) &&
+    (!q || [e.nomi, e.masul, e.sinflar, e.joy, e.izoh].join(' ').toLowerCase().includes(q)));
+}
+
+function evHtml(e) {
+  const d = sanaObj(e.sana), meta = [];
+  if (e.vaqt) meta.push(`<b>${esc(e.vaqt)}</b>`);
+  if (e.turi) meta.push(`<span class="tag">${esc(e.turi)}</span>`);
+  if (e.sinflar) meta.push(`Sinflar: <b>${esc(e.sinflar)}</b>`);
+  if (e.masul) meta.push(`Masʼul: <b>${esc(e.masul)}</b>`);
+  if (e.joy) meta.push(esc(e.joy));
+  if (e.holat !== 'rejada') meta.push(`<span class="tag ${e.holat === 'otkazildi' ? 'ok' : 'bad'}">${HOLAT[e.holat]}</span>`);
+  return `<div class="ev ${esc(e.holat)}">
+    <div class="kun"><b>${d.getDate()}</b><span>${OYLAR[d.getMonth()].slice(0, 3)}</span><i>${KUNLAR[d.getDay()]}</i></div>
+    <div><h3>${esc(e.nomi)}</h3><div class="meta">${meta.join(' · ')}</div>
+      ${e.izoh ? `<div class="izoh">${esc(e.izoh)}</div>` : ''}
+      <div class="meta" style="margin-top:6px">Qoʻshgan: ${esc(e.owner_name || '—')}</div></div>
+    <div class="ops">${e.mine ? `<button data-tahrir="${e.id}">Tahrirlash</button><button class="danger" data-ochir="${e.id}">Oʻchirish</button>` : ''}</div>
+  </div>`;
+}
+
+function royxat() {
+  document.body.classList.remove('auth');
+  const list = kerakli();
+  let gruh = '', ichki = '';
+  for (const e of list) {
+    const d = sanaObj(e.sana), oy = `${OYLAR[d.getMonth()]} ${d.getFullYear()}`;
+    if (oy !== gruh) { gruh = oy; ichki += `<div class="oy">${oy}</div>`; }
+    ichki += evHtml(e);
+  }
+  const yaqin = hammasi.filter(e => e.sana >= bugun() && e.holat === 'rejada').length;
+  app.innerHTML = `
+    <div class="row userbar"><span class="mute">Kirgan:</span><b>${esc(me.name)}</b>
+      ${me.role === 'admin' ? '<span class="tag warn">Administrator</span>' : ''}
+      <div class="grow"></div><button id="chiq">Chiqish</button></div>
+
+    <div class="row"><h1 style="margin:0">Tadbirlar rejasi</h1><div class="grow"></div>
+      <button class="pri" id="yangi">+ Yangi tadbir</button></div>
+    <p class="mute">Jami ${hammasi.length} ta tadbir · oldinda ${yaqin} ta rejalashtirilgan</p>
+
+    <div class="card">
+      <div class="toolbar">
+        <select id="fHolat"><option value="">Barcha holatlar</option>${Object.entries(HOLAT).map(([v, t]) => `<option value="${v}" ${filtr.holat === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <select id="fTuri"><option value="">Barcha turlar</option>${TURLAR.map(t => `<option ${filtr.turi === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <input type="search" id="fQ" placeholder="Qidirish…" value="${esc(filtr.q)}">
+        <div class="grow"></div><span class="mute">${list.length} ta koʻrsatilmoqda</span>
+      </div>
+      ${ichki || '<div class="empty">Tadbir topilmadi. «+ Yangi tadbir» tugmasi bilan qoʻshing.</div>'}
+    </div>`;
+
+  document.getElementById('chiq').onclick = async () => { await api('/api/logout', {}).catch(() => { }); me = null; showLogin(); };
+  document.getElementById('yangi').onclick = () => forma(null);
+  document.getElementById('fHolat').onchange = e => { filtr.holat = e.target.value; royxat(); };
+  document.getElementById('fTuri').onchange = e => { filtr.turi = e.target.value; royxat(); };
+  const q = document.getElementById('fQ');
+  q.oninput = e => { filtr.q = e.target.value; const pos = e.target.selectionStart; royxat(); const n = document.getElementById('fQ'); n.focus(); n.setSelectionRange(pos, pos); };
+  app.querySelectorAll('[data-tahrir]').forEach(b => b.onclick = () => forma(hammasi.find(x => x.id === Number(b.dataset.tahrir))));
+  app.querySelectorAll('[data-ochir]').forEach(b => b.onclick = () => ochir(Number(b.dataset.ochir)));
+}
+
+// ---------- forma ----------
+function forma(e) {
+  tahrir = e;
+  const v = e || { sana: bugun(), vaqt: '', nomi: '', turi: '', sinflar: '', masul: me.name, joy: '', holat: 'rejada', izoh: '' };
+  app.innerHTML = `
+    <div class="row"><h1 style="margin:0">${e ? 'Tadbirni tahrirlash' : 'Yangi tadbir'}</h1></div>
+    <div class="card"><div class="form2">
+      <div><label for="sana">Sana *</label><input type="date" id="sana" value="${esc(v.sana)}"></div>
+      <div><label for="vaqt">Vaqt</label><input type="time" id="vaqt" value="${esc(v.vaqt)}"></div>
+      <div class="full"><label for="nomi">Tadbir nomi *</label><input type="text" id="nomi" value="${esc(v.nomi)}" placeholder="masalan: IT hackaton"></div>
+      <div><label for="turi">Turi</label><select id="turi"><option value="">— tanlanmagan —</option>${TURLAR.map(t => `<option ${v.turi === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div><label for="sinflar">Sinflar</label><input type="text" id="sinflar" value="${esc(v.sinflar)}" placeholder="masalan: 5–7-sinflar"></div>
+      <div><label for="masul">Masʼul</label><input type="text" id="masul" value="${esc(v.masul)}"></div>
+      <div><label for="joy">Joyi</label><input type="text" id="joy" value="${esc(v.joy)}" placeholder="masalan: Aktiv zal"></div>
+      <div><label for="holat">Holati</label><select id="holat">${Object.entries(HOLAT).map(([k, t]) => `<option value="${k}" ${v.holat === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="full"><label for="izoh">Izoh</label><textarea id="izoh" placeholder="Qoʻshimcha maʼlumot">${esc(v.izoh)}</textarea></div>
+      <div class="full err" id="err"></div>
+      <div class="full row" style="margin-top:10px"><button class="pri big" id="saqla">Saqlash</button><button id="bekor">Bekor qilish</button></div>
+    </div></div>`;
+  document.getElementById('bekor').onclick = () => royxat();
+  document.getElementById('saqla').onclick = saqla;
+  document.getElementById('nomi').focus();
+}
+
+async function saqla() {
+  const g = i => document.getElementById(i).value;
+  const b = { sana: g('sana'), vaqt: g('vaqt'), nomi: g('nomi'), turi: g('turi'), sinflar: g('sinflar'), masul: g('masul'), joy: g('joy'), holat: g('holat'), izoh: g('izoh') };
+  const btn = document.getElementById('saqla'); btn.disabled = true;
+  try {
+    await api(tahrir ? '/api/tadbirlar/' + tahrir.id : '/api/tadbirlar', b);
+    await yukla(); royxat();
+  } catch (er) { if (er.message !== 'auth') { document.getElementById('err').textContent = er.message; btn.disabled = false; } }
+}
+
+async function ochir(id) {
+  const e = hammasi.find(x => x.id === id);
+  if (!confirm(`"${e.nomi}" tadbiri oʻchirilsinmi?`)) return;
+  try { await api('/api/tadbirlar/' + id, null, 'DELETE'); await yukla(); royxat(); }
+  catch (er) { if (er.message !== 'auth') alert(er.message); }
+}
+
+async function yukla() { hammasi = await api('/api/tadbirlar'); }
+
+async function boshla() {
+  try { me = await api('/api/me'); await yukla(); royxat(); }
+  catch (e) { if (e.message !== 'auth') app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; }
+}
+boshla();
+</script>
 </body>
 </html>
