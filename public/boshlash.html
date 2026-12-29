@@ -26,7 +26,8 @@
   .nav{padding:12px 10px;display:flex;flex-direction:column;gap:3px;overflow-y:auto;flex:1;min-height:0}
   .nav a{display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:11px;color:rgba(255,255,255,.84);
          text-decoration:none;font-weight:600;font-size:15px;line-height:1.2;transition:background .12s ease,color .12s ease}
-  .nav a .i{font-size:18px;width:22px;text-align:center;flex:none}
+  .nav a .i{width:20px;height:20px;flex:none;opacity:.9}
+  .nav a.on .i{opacity:1}
   .nav a:hover{background:rgba(255,255,255,.1);color:#fff}
   .nav a.on{background:#fff;color:var(--pri)}
   html[data-theme=dark] .nav a.on{background:var(--card);color:var(--ink)}
@@ -44,7 +45,7 @@
     .side .brand span{display:none}
     .nav{flex-direction:row;padding:8px 0;gap:6px;overflow:visible;flex:none}
     .nav a{padding:9px 12px;font-size:14px;white-space:nowrap}
-    .nav a .i{display:none}
+    .nav a .i{width:17px;height:17px}
   }
 </style>
 </head>
@@ -64,15 +65,17 @@
 
 <script>
 const BOLIMLAR = [
-  { id: 'imtihonlar',  nom: 'Imtihonlar',  ico: '\u270F\uFE0F', url: '/teacher' },
-  { id: 'tadbirlar',   nom: 'Tadbirlar',   ico: '\uD83D\uDCC5', url: '/tadbirlar' },
-  { id: 'marketplace', nom: 'Marketplace', ico: '\uD83D\uDED2', url: '/marketplace' },
-  { id: 'natijalar',   nom: 'Natijalar',   ico: '\uD83D\uDCCA', url: '/natijalar' }
+  { id: 'imtihonlar',  nom: 'Imtihonlar',  ico: '<path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/><path d="m9 13 2 2 4-4"/>', url: '/teacher' },
+  { id: 'tadbirlar',   nom: 'Tadbirlar',   ico: '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 3v4M16 3v4M4 11h16"/>', url: '/tadbirlar' },
+  { id: 'marketplace', nom: 'Marketplace', ico: '<path d="M4 9h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 9 5.6 4.6A1 1 0 0 1 6.5 4h11a1 1 0 0 1 .9.6L20 9"/><path d="M9.5 13h5"/>', url: '/marketplace' },
+  { id: 'natijalar',   nom: 'Natijalar',   ico: '<path d="M4 20h16"/><path d="M7.5 20v-5.5M12 20V7.5M16.5 20v-8.5"/>', url: '/natijalar' }
 ];
 const fr = document.getElementById('ish'), nav = document.getElementById('nav');
 
 nav.innerHTML = BOLIMLAR.map(b =>
-  '<a href="#' + b.id + '" data-id="' + b.id + '"><span class="i" aria-hidden="true">' + b.ico + '</span>' + b.nom + '</a>').join('');
+  '<a href="#' + b.id + '" data-id="' + b.id + '">'
+  + '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b.ico + '</svg>'
+  + '<span>' + b.nom + '</span></a>').join('');
 
 function ochish(id) {
   if (!id) id = (location.hash || '').replace('#', '');

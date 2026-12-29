@@ -41,7 +41,7 @@
   .vid button{border:0;background:transparent;padding:7px 14px;border-radius:9px;font-size:14px;font-weight:600;color:var(--mute)}
   .vid button.on{background:var(--pri);color:#fff}
   .nav2{display:flex;align-items:center;gap:8px}
-  .nav2 .davr{font-weight:700;min-width:190px;text-align:center}
+  .nav2 .davr{font-weight:700;min-width:158px;text-align:center}
   .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
   .toolbar select,.toolbar input[type=search]{width:auto;min-width:135px}
 
@@ -61,7 +61,7 @@
   .ev .meta{color:var(--mute);font-size:13px;display:flex;gap:7px;flex-wrap:wrap;align-items:center}
   .ev .kat{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--kf);color:var(--kr)}
   .ev .izoh{font-size:13.5px;margin-top:5px;color:var(--ink);opacity:.85}
-  .ev .ops{padding:11px 14px 11px 0;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:flex-start}
+  .ev .ops{padding:12px 14px 12px 0;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:flex-start}
   .ev .ops button{padding:7px 12px;font-size:13.5px}
   .ev.otkazildi .kun{background:var(--ok-soft);color:var(--ok)} .ev.otkazildi .chiziq{background:var(--ok)}
   .ev.bekor{opacity:.55} .ev.bekor h3{text-decoration:line-through}
@@ -93,7 +93,8 @@
   .chip.otkazildi{opacity:.7} .chip.bekor{opacity:.45;text-decoration:line-through}
   .chip .nk{display:block;font-size:11px;color:var(--kr);font-weight:700}
   .chip .mt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-  .chip .bel{float:right;font-size:11px;opacity:.8}
+  .chip .bel{float:right;width:7px;height:7px;border-radius:50%;margin:4px 0 0 4px}
+  .chip .bel.ok{background:var(--ok)} .chip .bel.kut{background:var(--warn)}
 
   /* --- tafsilot oynasi --- */
   .modal.tafsil{max-width:620px;max-height:88vh;overflow-y:auto}
@@ -106,6 +107,34 @@
   .modal.tafsil .tav{background:var(--bg);border-radius:10px;padding:11px 13px;font-size:14px;margin-bottom:12px;white-space:pre-wrap}
   .ev{cursor:pointer}
   .ev .ops button{cursor:pointer}
+  /* --- sarlavha va ko'rsatkichlar --- */
+  .sarlavha{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;margin:2px 0 18px}
+  .sarlavha h1{margin:0;font-size:27px;letter-spacing:-.01em}
+  .sarlavha .kim{color:var(--mute);font-size:13.5px;margin:3px 0 0}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:10px;margin-bottom:16px}
+  .stat{display:block;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;
+        padding:12px 14px;font:inherit;color:var(--ink);cursor:pointer;transition:border-color .12s,background .12s}
+  .stat:hover{border-color:var(--pri)}
+  .stat b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+  .stat span{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+  .stat.on{border-color:var(--pri);background:var(--pri-soft)}
+  .stat.on b,.stat.on span{color:var(--pri)}
+  .stat.kut b{color:var(--warn)}
+  .stat.kut.on{border-color:var(--warn);background:var(--warn-soft)}
+  .stat.kut.on b,.stat.kut.on span{color:var(--warn)}
+  .stat:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+
+  /* --- yopishib turuvchi asboblar qatori --- */
+  .asbob{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0 12px;margin-bottom:4px;
+         border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .asbob .filtrlar{display:flex;gap:10px;align-items:center;margin-left:auto;flex-wrap:wrap}
+  .asbob select,.asbob input[type=search]{flex:0 1 auto;width:auto;min-width:0;max-width:170px;margin:0}
+  .asbob input[type=search]{max-width:210px}
+  @media(max-width:900px){.asbob{position:static}.asbob .filtrlar{margin-left:0;width:100%}.asbob select,.asbob input[type=search]{max-width:none;flex:1 1 130px}}
+  .belgi{display:inline-flex;align-items:center;gap:8px;background:var(--warn-soft);color:var(--warn);
+         border:1px solid var(--warn);border-radius:99px;padding:6px 8px 6px 14px;font-size:13.5px;font-weight:600}
+  .belgi button{border:0;background:transparent;color:inherit;font-size:16px;line-height:1;padding:2px 5px;cursor:pointer;border-radius:50%}
+  .belgi button:hover{background:rgba(0,0,0,.08)}
   .empty{color:var(--mute);text-align:center;padding:40px 10px}
   @media(max-width:640px){
     .ev{grid-template-columns:4px 60px 1fr;gap:0 10px}
@@ -124,11 +153,16 @@ const OYQ = ['Yan','Fev','Mar','Apr','May','Iyn','Iyl','Avg','Sen','Okt','Noy','
 const KUN = ['Yak','Dush','Sesh','Chor','Pay','Jum','Shan'];
 const HOLAT = { rejada:'Rejada', otkazildi:'Oʻtkazildi', bekor:'Bekor qilindi' };
 const KAT_SINF = {}; // kategoriya -> k1..k7
+const KAT_QISQA = { 'Bayram va umummaktab kunlari':'Bayram', 'Kitob, fan va bilim':'Fan va bilim',
+  "IT va sun'iy intellekt":'IT va AI', 'Robototexnika':'Robototexnika',
+  'Tarbiya, sport va jamoa':'Tarbiya', 'Madaniy tashrif':'Madaniy tashrif',
+  'Ishlab chiqarish tashrifi':'Ishlab chiqarish' };
 
 let D = null;            // serverdan kelgan ma'lumot
 let vid = 'hafta';       // hafta | oy | chorak | hammasi
 let kursor = new Date(); // ko'rilayotgan davr
 let filtr = { kat:'', sinf:'', holat:'', q:'' };
+let maxsus = '';   // '' | 'yaqin' | 'kut' | 'otk' — ko'rsatkichdan tanlanadi
 let ekran = 'royxat';    // royxat | forma | hisobot
 let nishon = null;
 
@@ -198,9 +232,12 @@ function surish(n){
 
 // ---------- tanlash ----------
 function kerakli(){
-  const [a,b]=davrOraliq(), q=filtr.q.trim().toLowerCase();
+  const [a,b]=davrOraliq(), q=filtr.q.trim().toLowerCase(), k7=iso(qosh(new Date(),7));
   return D.tadbirlar.filter(e=>{
-    if (a && (e.sana < iso(a) || e.sana > iso(b))) return false;
+    if (maxsus==='yaqin'){ if (!(e.holat==='rejada' && e.sana>=bugun() && e.sana<=k7)) return false; }
+    else if (maxsus==='kut'){ if (!(kechikkan(e) && !e.hisobot)) return false; }
+    else if (maxsus==='otk'){ if (e.holat!=='otkazildi') return false; }
+    else if (a && (e.sana < iso(a) || e.sana > iso(b))) return false;
     if (filtr.kat && e.turi !== filtr.kat) return false;
     if (filtr.holat && e.holat !== filtr.holat) return false;
     if (filtr.sinf && String(e.sinflar||'').indexOf(filtr.sinf) < 0) return false;
@@ -229,12 +266,11 @@ function evHtml(e){
   if (e.joy) meta.push(esc(e.joy));
   if (e.holat==='otkazildi') meta.push('<span class="tag ok">Oʻtkazildi</span>');
   if (e.holat==='bekor') meta.push('<span class="tag bad">Bekor</span>');
-  if (kechikkan(e)) meta.push('<span class="tag warn">Hisobot kutilmoqda</span>');
+  if (kechikkan(e) && maxsus!=='kut') meta.push('<span class="tag warn">Hisobot kutilmoqda</span>');
+  // qatorda faqat kerakli amal: hisobot. Tahrirlash va o'chirish — tadbir ustiga bosilganda ochiladigan oynada.
   const ops=[];
-  // hisobot faqat tadbir kuni kelgach yoziladi
-  if (!e.hisobot && e.holat!=='bekor' && e.sana<=bugun()) ops.push('<button class="pri" data-hisobot="'+e.id+'">Hisobot</button>');
-  if (e.tahrir) ops.push('<button data-tahrir="'+e.id+'">Tahrir</button>');
-  if (e.ochir) ops.push('<button class="danger" data-ochir="'+e.id+'">Oʻchirish</button>');
+  if (!e.hisobot && e.holat!=='bekor' && e.sana<=bugun())
+    ops.push('<button class="'+(kechikkan(e)?'pri':'')+'" data-hisobot="'+e.id+'">Hisobot yozish</button>');
   return '<div class="ev '+ks+' '+esc(e.holat)+(kechikkan(e)?' kechikkan':'')+'" data-id="'+e.id+'">'
     + '<div class="chiziq"></div>'
     + '<div class="kun"><b>'+d.getDate()+'</b><span>'+OYQ[d.getMonth()]+'</span><i>'+KUN[d.getDay()]+'</i></div>'
@@ -253,7 +289,9 @@ function engYaqin(){ // bugundan keyingi birinchi tadbir, bo'lmasa — oxirgisi
 function guruhlab(list){
   if (!list.length){
     const y=engYaqin();
+    if (maxsus) return '<div class="empty">Bu roʻyxat boʻsh — hammasi joyida.</div>';
     if (!D.tadbirlar.length) return '<div class="empty">Hali tadbir qoʻshilmagan.'+(D.men.super?'<br><br>Rejani yuklash uchun tepadagi «Excel rejasini yuklash» tugmasini bosing.':'')+'</div>';
+    if (maxsus) return '<div class="empty">Bu roʻyxat boʻsh — hammasi joyida.</div>';
     if (!y) return '<div class="empty">Bu davrda tadbir yoʻq.</div>';
     return '<div class="empty">Bu davrda tadbir yoʻq.<br>Eng yaqin tadbir: <b>'+esc(sanaMatn(y.sana))+'</b> — '+esc(y.nomi)+
       '<br><br><button class="pri" id="otish">Oʻsha davrga oʻtish</button></div>';
@@ -286,10 +324,10 @@ const haftaKaliti = e => e.hafta || iso(haftaBoshi(obj(e.sana)));
 
 function chipHtml(e){
   const ks = KAT_SINF[e.turi]||'k0';
-  const bel = e.holat==='otkazildi' ? '✓' : (kechikkan(e) ? '!' : '');
+  const bel = e.holat==='otkazildi' ? 'ok' : (kechikkan(e) ? 'kut' : '');
   return '<button class="chip '+ks+' '+esc(e.holat)+'" data-ev="'+e.id+'" title="'+esc(e.nomi)+'">'
-    + (bel?'<span class="bel">'+bel+'</span>':'')
-    + '<span class="nk">'+esc(e.tur==='turizm'?'Tashrif':(e.turi||'Tadbir'))+'</span>'
+    + (bel?'<span class="bel '+bel+'"></span>':'')
+    + '<span class="nk">'+esc(e.tur==='turizm'?'Tashrif':(KAT_QISQA[e.turi]||e.turi||'Tadbir'))+'</span>'
     + '<span class="mt">'+esc(e.nomi)+'</span></button>';
 }
 
@@ -358,77 +396,73 @@ function ochModal(id){
   });
 }
 
+const MAXSUS_NOM = { yaqin:'Yaqin 7 kunda', kut:'Hisobot kutilmoqda', otk:'Oʻtkazilgan' };
+
 function royxat(){
   ekran='royxat';
   document.body.classList.remove('auth');
   const list=kerakli(), yq=yaqin(), hk=hisobotKutilmoqda();
-  const [a,b]=davrOraliq();
-  const buHafta=D.tadbirlar.filter(e=>{const h=haftaBoshi(new Date());return e.sana>=iso(h)&&e.sana<=iso(qosh(h,6));}).length;
+  const h=haftaBoshi(new Date());
+  const buHafta=D.tadbirlar.filter(e=>e.sana>=iso(h)&&e.sana<=iso(qosh(h,6))).length;
+  const otk=D.tadbirlar.filter(e=>e.holat==='otkazildi').length;
+  const jadvalda = !maxsus && (vid==='oy'||vid==='chorak');
+
+  const stat=(kod,son,nom,klass)=>'<button class="stat '+(klass||'')+(maxsus===kod||(kod===''&&!maxsus&&vid==='hafta')?' on':'')
+    +'" data-s="'+kod+'"><b>'+son+'</b><span>'+nom+'</span></button>';
 
   app.innerHTML = `
-  <div class="row userbar"><span class="mute">Kirgan:</span><b>${esc(D.men.nom)}</b>
-    ${D.men.super?'<span class="tag warn">Superadmin</span>':'<span class="tag">Admin</span>'}
-    <div class="grow"></div>
-    ${D.men.super?'<button id="import">Excel rejasini yuklash</button>':''}
-    <button id="chiq">Chiqish</button></div>
-
-  <div class="hero"><div class="grow"><h1>Tadbirlar rejasi</h1>
-    <p class="mute">Jami ${D.tadbirlar.length} ta tadbir</p></div>
-    <button class="pri big" id="yangi">+ Yangi tadbir</button></div>
-
-  <div class="kpi">
-    <div class="box"><b>${buHafta}</b><span>Shu haftada</span></div>
-    <div class="box"><b>${yq.length}</b><span>Yaqin 7 kunda</span></div>
-    <div class="box ${hk.length?'ogoh':''}"><b>${hk.length}</b><span>Hisobot kutilmoqda</span></div>
-    <div class="box"><b>${D.tadbirlar.filter(e=>e.holat==='otkazildi').length}</b><span>Oʻtkazilgan</span></div>
+  <div class="sarlavha">
+    <div class="grow"><h1>Tadbirlar rejasi</h1>
+      <p class="kim">${esc(D.men.nom)} · ${D.men.super?'superadmin':'admin'} · jami ${D.tadbirlar.length} ta tadbir</p></div>
+    <div class="row">
+      ${D.men.super?'<button id="import">Excel rejasini yuklash</button>':''}
+      <button class="pri" id="yangi">+ Yangi tadbir</button>
+      <button id="chiq">Chiqish</button></div>
   </div>
 
-  ${hk.length?`<div class="panel kut"><h3>⚠ Hisobot yozilmagan tadbirlar</h3>
-    ${hk.slice(0,4).map(e=>`<div class="qator"><span class="kun">${sanaMatn(e.sana)}</span>
-      <span class="grow">${esc(e.nomi)}</span>
-      <button class="pri" data-hisobot="${e.id}">Hisobot yozish</button></div>`).join('')}
-    ${hk.length>4?`<div class="qator mute">va yana ${hk.length-4} ta — «Hammasi» koʻrinishida koʻrasiz</div>`:''}</div>`:''}
-
-  ${yq.length?`<div class="panel"><h3>📌 Yaqin 7 kunda oʻtkaziladi</h3>
-    ${yq.slice(0,4).map(e=>`<div class="qator"><span class="kun">${sanaMatn(e.sana)}</span>
-      <span class="grow">${esc(e.nomi)}</span>
-      <span class="mute">${esc(e.sinflar||'')}</span></div>`).join('')}
-    ${yq.length>4?`<div class="qator mute">va yana ${yq.length-4} ta</div>`:''}</div>`:''}
-
-  <div class="toolbar">
-    <div class="vid">
-      ${['hafta','oy','chorak','hammasi'].map(v=>`<button data-vid="${v}" class="${vid===v?'on':''}">${{hafta:'Hafta',oy:'Oy',chorak:'Chorak',hammasi:'Hammasi'}[v]}</button>`).join('')}
-    </div>
-    ${vid!=='hammasi'?`<div class="nav2"><button id="orqa">‹</button><span class="davr">${esc(davrNomi())}</span><button id="olg">›</button><button id="bugun">Bugun</button></div>`:''}
+  <div class="stats">
+    ${stat('', buHafta, 'Shu haftada')}
+    ${stat('yaqin', yq.length, 'Yaqin 7 kunda')}
+    ${stat('kut', hk.length, 'Hisobot kutilmoqda', 'kut')}
+    ${stat('otk', otk, 'Oʻtkazilgan')}
   </div>
-  <div class="toolbar">
-    <select id="fKat"><option value="">Barcha yoʻnalishlar</option>${D.kategoriya.map(k=>`<option ${filtr.kat===k?'selected':''}>${esc(k)}</option>`).join('')}</select>
-    <select id="fSinf"><option value="">Barcha sinflar</option>${sinflarRoyxati().map(s=>`<option ${filtr.sinf===s?'selected':''}>${esc(s)}</option>`).join('')}</select>
-    <select id="fHolat"><option value="">Barcha holatlar</option>${Object.entries(HOLAT).map(([v,t])=>`<option value="${v}" ${filtr.holat===v?'selected':''}>${t}</option>`).join('')}</select>
+
+  <div class="asbob">
+    ${maxsus
+      ? `<span class="belgi">${MAXSUS_NOM[maxsus]} · ${list.length} ta<button id="tozala" aria-label="Filtrni olib tashlash">×</button></span>`
+      : `<div class="vid">${['hafta','oy','chorak','hammasi'].map(v=>`<button data-vid="${v}" class="${vid===v?'on':''}">${{hafta:'Hafta',oy:'Oy',chorak:'Chorak',hammasi:'Hammasi'}[v]}</button>`).join('')}</div>
+         ${vid!=='hammasi'?`<div class="nav2"><button id="orqa" aria-label="Oldingi">‹</button><span class="davr">${esc(davrNomi())}</span><button id="olg" aria-label="Keyingi">›</button><button id="bugun">Bugun</button></div>`:''}`}
+    <div class="filtrlar">
+    <select id="fKat" aria-label="Yoʻnalish"><option value="">Yoʻnalish</option>${D.kategoriya.map(k=>`<option ${filtr.kat===k?'selected':''}>${esc(k)}</option>`).join('')}</select>
+    <select id="fSinf" aria-label="Sinf"><option value="">Sinf</option>${sinflarRoyxati().map(x=>`<option ${filtr.sinf===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
     <input type="search" id="fQ" placeholder="Qidirish…" value="${esc(filtr.q)}">
-    <div class="grow"></div><span class="mute">${list.length} ta koʻrsatilmoqda</span>
+    </div>
   </div>
 
-  ${(vid==='oy'||vid==='chorak') ? jadvalHtml(list) : guruhlab(list)}`;
+  ${jadvalda ? jadvalHtml(list) : guruhlab(list)}`;
 
   document.getElementById('chiq').onclick = async()=>{ await api('/api/logout',{}).catch(()=>{}); showLogin(); };
   document.getElementById('yangi').onclick = ()=>forma(null);
   const imp=document.getElementById('import'); if(imp) imp.onclick=importQil;
+  app.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{
+    const k=b.dataset.s;
+    if (k===''){ maxsus=''; vid='hafta'; kursor=new Date(); }
+    else maxsus = (maxsus===k ? '' : k);
+    royxat();
+  });
+  const tz=document.getElementById('tozala'); if(tz) tz.onclick=()=>{ maxsus=''; royxat(); };
   app.querySelectorAll('[data-vid]').forEach(b=>b.onclick=()=>{vid=b.dataset.vid;royxat();});
-  const o=document.getElementById('orqa'); if(o){ o.onclick=()=>surish(-1);
-    document.getElementById('olg').onclick=()=>surish(1);
-    document.getElementById('bugun').onclick=()=>{kursor=new Date();royxat();}; }
+  const o=document.getElementById('orqa');
+  if(o){ o.onclick=()=>surish(-1); document.getElementById('olg').onclick=()=>surish(1);
+         document.getElementById('bugun').onclick=()=>{kursor=new Date();royxat();}; }
   document.getElementById('fKat').onchange=e=>{filtr.kat=e.target.value;royxat();};
   document.getElementById('fSinf').onchange=e=>{filtr.sinf=e.target.value;royxat();};
-  document.getElementById('fHolat').onchange=e=>{filtr.holat=e.target.value;royxat();};
   const q=document.getElementById('fQ');
   q.oninput=e=>{filtr.q=e.target.value;const pos=e.target.selectionStart;royxat();
     const n=document.getElementById('fQ');n.focus();n.setSelectionRange(pos,pos);};
-  const ot=document.getElementById('otish');
-  if(ot) ot.onclick=()=>{ const y=engYaqin(); if(y){ kursor=obj(y.sana); royxat(); } };
   app.querySelectorAll('[data-ev]').forEach(b=>b.onclick=()=>ochModal(Number(b.dataset.ev)));
   app.querySelectorAll('.ev').forEach(el=>el.onclick=ev=>{
-    if (ev.target.closest('button')) return; // tugmalar o'z ishini qiladi
+    if (ev.target.closest('button')) return;
     const id=el.getAttribute('data-id'); if(id) ochModal(Number(id));
   });
   app.querySelectorAll('[data-tahrir]').forEach(b=>b.onclick=()=>forma(D.tadbirlar.find(x=>x.id===Number(b.dataset.tahrir))));
